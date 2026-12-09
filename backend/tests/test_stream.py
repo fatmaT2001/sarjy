@@ -99,7 +99,7 @@ def test_text_after_a_tool_starts_a_new_paragraph(monkeypatch):
         collect(agent.stream_events([HumanMessage("hi")], "", SarjyContext("u", "c"), memory=""))
     )
 
-    assert "".join(e["text"] for e in events if e["type"] == "text") == "Got it.\n\nNoted."
+    assert "".join(e["text"] for e in events if e["type"] == "text") == "Got it.\nNoted."
 
 
 def test_quiet_run_gets_heartbeats(monkeypatch):

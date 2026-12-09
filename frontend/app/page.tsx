@@ -175,16 +175,27 @@ export default function Home() {
     setError("");
     const pending: Message = { id: "pending", role: "user", content: text, created_at: new Date().toISOString(), key: crypto.randomUUID() };
     const replyKey = crypto.randomUUID();
+    let typing: ReturnType<typeof setInterval> | undefined;
     setMessages((items) => [...items, pending]);
     try {
       const id = await ensureConversation();
       let answer = "";
+      let shown = 0;
+      let streaming = true;
+      let typed = () => {};
+      const allTyped = new Promise<void>((resolve) => (typed = resolve));
+      // Text arrives in bursts, so it is typed out at a steady pace, faster when far behind.
+      typing = setInterval(() => {
+        if (shown < answer.length) {
+          shown = Math.min(answer.length, shown + Math.max(2, Math.ceil((answer.length - shown) / 25)));
+          const reply: Message = { id: "reply", role: "assistant", content: answer.slice(0, shown), created_at: new Date().toISOString(), key: replyKey };
+          setMessages((items) => [...items.filter((item) => item.id !== "reply"), reply]);
+        } else if (!streaming) typed();
+      }, 30);
       await streamEvents(`/api/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ content: text }) }, (event) => {
         if (event.type === "text") {
           answer += event.text;
           setStatus(null);
-          const reply: Message = { id: "reply", role: "assistant", content: answer, created_at: new Date().toISOString(), key: replyKey };
-          setMessages((items) => [...items.filter((item) => item.id !== "reply"), reply]);
         } else if (event.type === "tool_start") setStatus(toolStatus[event.name] ?? "Working on it…");
         // After a tool the model reads its result and goes on.
         else if (event.type === "tool_end") {
@@ -193,6 +204,8 @@ export default function Home() {
         }
         else if (event.type === "slow") setStatus("This is taking longer than usual…");
       });
+      streaming = false;
+      await allTyped;
       const saved = await api<Message[]>(`/api/conversations/${id}/messages`);
       setMessages((items) => saved.map((message, index) => ({ ...message, key: items[index]?.key ?? message.id })));
       await refreshTitle(id, saved.length);
@@ -201,6 +214,7 @@ export default function Home() {
       setDraft(text);
       setError("Sarjy couldn’t answer just now. Please try again.");
     } finally {
+      clearInterval(typing);
       setSending(false);
       setStatus(null);
     }

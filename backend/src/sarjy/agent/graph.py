@@ -66,9 +66,9 @@ async def stream_events(
                 and isinstance(chunk, AIMessageChunk)
                 and chunk.text
             ):
-                # Text before and after a tool are separate thoughts, so they get separate paragraphs.
+                # Text before and after a tool are separate thoughts, so they go on separate lines.
                 if wrote and tool_since:
-                    yield {"type": "text", "text": "\n\n"}
+                    yield {"type": "text", "text": "\n"}
                 wrote, tool_since = True, False
                 yield {"type": "text", "text": chunk.text}
             continue
