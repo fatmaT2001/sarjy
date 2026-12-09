@@ -88,9 +88,14 @@
 /* Desktop only: on a phone the calendar is a full-screen sheet. */
 @media(min-width:761px){.calendar-panel{position:relative;width:var(--calendar-width,40%)}.calendar-panel.is-sized{max-width:none}}
 .calendar-resizer{position:absolute;left:-5px;top:0;bottom:0;width:10px;cursor:col-resize;z-index:4;touch-action:none;outline:none}
-.calendar-resizer::after{content:"";position:absolute;left:4px;top:0;bottom:0;width:2px;background:transparent;transition:background .15s}
-.calendar-resizer:hover::after,.calendar-resizer:focus-visible::after,.calendar-resizer:active::after{background:var(--green)}
+/* A small grip of three dots in the middle of the edge. */
+.calendar-resizer::after{content:"";position:absolute;left:1px;top:50%;width:8px;height:26px;margin-top:-13px;border-radius:5px;background:radial-gradient(circle,#a7ad9c 1.3px,transparent 1.8px) center/8px 8px repeat-y;opacity:.75;transition:background-color .15s,opacity .15s}
+.calendar-resizer:hover::after,.calendar-resizer:focus-visible::after,.calendar-resizer:active::after{background-color:#e7eadf;opacity:1}
 @media(min-width:761px){.sidebar-collapsed .sidebar{display:none}}
 @media(max-width:760px){.sidebar-collapse,.sidebar-expand,.calendar-resizer{display:none}}
 /* Arabic and English mix in one message: each line takes its direction from its first letter. */
 .message-text,.user-bubble,.conversation-title,.topbar-title{unicode-bidi:plaintext;text-align:start}
+/* Thin scrollbars without arrow buttons, which look cramped in narrow panels. */
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-button{display:none}
+::-webkit-scrollbar-thumb{background:#d3d6ca;border:2px solid transparent;border-radius:8px;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background-color:#b9bdaf}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:#d3d6ca transparent}}
