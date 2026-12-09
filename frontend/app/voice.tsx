@@ -33,6 +33,6 @@ export function LiveTranscript({ typed }: { typed: TypedLine[] }) {
     ...typed.map((item) => ({ role: "user", text: item.text, at: item.at })),
   ].filter((line) => line.text.trim()).sort((a, b) => a.at - b.at);
   return <>{lines.map((line, index) => <article key={index} className={`message message-${line.role}`}>
-    {line.role === "assistant" ? <><div className="message-avatar"><SarjyAvatar size={30} /></div><div className="message-body"><div className="message-author">Sarjy <time>· {messageTime(line.at)}</time></div><p>{line.text}</p></div></> : <div className="user-message"><div className="user-bubble">{line.text}</div><time className="message-time">{messageTime(line.at)}</time></div>}
+    {line.role === "assistant" ? <><div className="message-avatar"><SarjyAvatar size={30} /></div><div className="message-body"><div className="message-author">Sarjy <time>· {messageTime(line.at)}</time></div><p className="message-text">{line.text}</p></div></> : <div className="user-message"><div className="user-bubble">{line.text}</div><time className="message-time">{messageTime(line.at)}</time></div>}
   </article>)}</>;
 }

@@ -92,3 +92,5 @@
 .calendar-resizer:hover::after,.calendar-resizer:focus-visible::after,.calendar-resizer:active::after{background:var(--green)}
 @media(min-width:761px){.sidebar-collapsed .sidebar{display:none}}
 @media(max-width:760px){.sidebar-collapse,.sidebar-expand,.calendar-resizer{display:none}}
+/* Arabic and English mix in one message: each line takes its direction from its first letter. */
+.message-text,.user-bubble,.conversation-title,.topbar-title{unicode-bidi:plaintext;text-align:start}
