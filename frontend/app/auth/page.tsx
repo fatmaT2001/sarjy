@@ -1,5 +1,5 @@
 import { Compass } from "lucide-react";
-import { signIn, signInWithGoogle, signUp } from "./actions";
+import { signIn, signInAsGuest, signInWithGoogle, signUp } from "./actions";
 
 export default async function AuthPage({ searchParams }: { searchParams: Promise<{ error?: string; message?: string; mode?: string }> }) {
   const params = await searchParams;
@@ -19,6 +19,7 @@ export default async function AuthPage({ searchParams }: { searchParams: Promise
       </form>
       <div className="auth-divider"><span />or continue with<span /></div>
       <form action={signInWithGoogle}><button type="submit" className="google-button"><GoogleMark /> Continue with Google</button></form>
+      <form action={signInAsGuest}><button type="submit" className="google-button guest-button">Try as a guest</button></form>
       <p className="auth-switch">{isSignup ? "Already have an account?" : "New to Sarjy?"} <a href={isSignup ? "/auth" : "/auth?mode=signup"}>{isSignup ? "Sign in" : "Create an account"}</a></p>
       <div className="auth-footnote">Your conversations are yours. Always.</div>
     </section>

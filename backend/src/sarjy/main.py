@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
@@ -7,17 +7,19 @@ import httpx
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sarjy import assistant
 from sarjy.config import settings
 from sarjy.data.repositories.conversations import ConversationRepository
 from sarjy.data.repositories.messages import MessageRepository
 from sarjy.data.repositories.profiles import ProfileRepository
 from sarjy.data.session import engine, get_db_session
+from sarjy.voice import create_voice_token
 
 
 app = FastAPI(title="Sarjy API", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:3001"],
+    allow_origins=[settings.frontend_url],
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
@@ -37,7 +39,6 @@ class ConversationUpdate(BaseModel):
 
 
 class MessageCreate(BaseModel):
-    role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=20000)
 
 
@@ -85,7 +86,7 @@ def serialize_message(message) -> dict:
     }
 
 
-@app.get("/health")
+@app.get("/api/health")
 async def health() -> dict[str, str]:
     try:
         async with engine.connect() as connection:
@@ -131,11 +132,41 @@ async def list_messages(conversation_id: UUID, user_id: CurrentUser, session: Da
 
 
 @app.post("/api/conversations/{conversation_id}/messages", status_code=status.HTTP_201_CREATED)
-async def create_message(conversation_id: UUID, payload: MessageCreate, user_id: CurrentUser, session: DatabaseSession) -> dict:
-    message = await message_repository.create(session, conversation_id, user_id, payload.role, payload.content)
-    if message is None:
+async def send_message(conversation_id: UUID, payload: MessageCreate, user_id: CurrentUser, session: DatabaseSession) -> list[dict]:
+    """Typed message outside a voice call: save it, answer with the text model, save the answer."""
+    user_message = await message_repository.create(session, conversation_id, user_id, "user", payload.content)
+    if user_message is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    return serialize_message(message)
+    profile = await profile_repository.get_by_id(session, user_id)
+    history = await message_repository.list_recent(session, conversation_id, assistant.HISTORY_LIMIT)
+
+    async def save_memory(memory: str) -> None:
+        await profile_repository.update_memory(session, user_id, memory)
+
+    answer = await assistant.reply(history, profile.long_term_memory if profile else "", save_memory)
+    assistant_message = await message_repository.create(
+        session, conversation_id, user_id, "assistant", answer or "Sorry, I couldn't answer that."
+    )
+    return [serialize_message(user_message), serialize_message(assistant_message)]
+
+
+@app.post("/api/conversations/{conversation_id}/title")
+async def generate_title(conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession) -> dict:
+    history = await message_repository.list_for_conversation(session, conversation_id, user_id)
+    if history is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if not history:
+        raise HTTPException(status_code=409, detail="Conversation has no messages yet")
+    title = await assistant.generate_title(history[: assistant.HISTORY_LIMIT])
+    conversation = await conversation_repository.update_title(session, conversation_id, user_id, title)
+    return serialize_conversation(conversation)
+
+
+@app.post("/api/conversations/{conversation_id}/voice")
+async def start_voice(conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession) -> dict[str, str]:
+    if await conversation_repository.get_owned(session, conversation_id, user_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return create_voice_token(user_id, conversation_id)
 
 
 @app.get("/api/memory")
