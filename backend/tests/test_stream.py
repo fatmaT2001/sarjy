@@ -81,6 +81,27 @@ def test_events_report_each_tool_and_the_answer(monkeypatch):
     ]
 
 
+def test_text_after_a_tool_starts_a_new_paragraph(monkeypatch):
+    model = ScriptedModel(
+        messages=iter(
+            [
+                AIMessage(
+                    "Got it.",
+                    tool_calls=[{"name": "remember", "args": {"fact": "likes tea"}, "id": "1"}],
+                ),
+                AIMessage("Noted."),
+            ]
+        )
+    )
+    monkeypatch.setattr(agent, "graph", create_agent(model=model, tools=[remember]))
+
+    events = asyncio.run(
+        collect(agent.stream_events([HumanMessage("hi")], "", SarjyContext("u", "c"), memory=""))
+    )
+
+    assert "".join(e["text"] for e in events if e["type"] == "text") == "Got it.\n\nNoted."
+
+
 def test_quiet_run_gets_heartbeats(monkeypatch):
     monkeypatch.setattr(main, "HEARTBEAT_EVERY", 0.01)
 

@@ -54,6 +54,7 @@ async def stream_events(
     state = {"messages": messages, "summary": summary}
     if memory is not None:
         state["memory"] = memory
+    wrote, tool_since = False, False
     async for mode, payload in graph.astream(
         state, context=context, stream_mode=["messages", "updates"]
     ):
@@ -65,8 +66,13 @@ async def stream_events(
                 and isinstance(chunk, AIMessageChunk)
                 and chunk.text
             ):
+                # Text before and after a tool are separate thoughts, so they get separate paragraphs.
+                if wrote and tool_since:
+                    yield {"type": "text", "text": "\n\n"}
+                wrote, tool_since = True, False
                 yield {"type": "text", "text": chunk.text}
             continue
+        tool_since = tool_since or "tools" in payload
         for node, update in payload.items():
             for message in (update or {}).get("messages", []):
                 if node == "model":

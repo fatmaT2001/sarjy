@@ -173,7 +173,8 @@ export default function Home() {
     setSending(true);
     setStatus("Thinking…");
     setError("");
-    const pending: Message = { id: "pending", role: "user", content: text, created_at: new Date().toISOString() };
+    const pending: Message = { id: "pending", role: "user", content: text, created_at: new Date().toISOString(), key: crypto.randomUUID() };
+    const replyKey = crypto.randomUUID();
     setMessages((items) => [...items, pending]);
     try {
       const id = await ensureConversation();
@@ -182,18 +183,18 @@ export default function Home() {
         if (event.type === "text") {
           answer += event.text;
           setStatus(null);
-          const reply: Message = { id: "reply", role: "assistant", content: answer, created_at: new Date().toISOString() };
+          const reply: Message = { id: "reply", role: "assistant", content: answer, created_at: new Date().toISOString(), key: replyKey };
           setMessages((items) => [...items.filter((item) => item.id !== "reply"), reply]);
         } else if (event.type === "tool_start") setStatus(toolStatus[event.name] ?? "Working on it…");
         // After a tool the model reads its result and goes on.
         else if (event.type === "tool_end") {
-          setStatus(answer ? null : "Thinking…");
+          setStatus("Thinking…");
           if (event.ok && calendarTools.has(event.name)) setCalendarVersion((version) => version + 1);
         }
         else if (event.type === "slow") setStatus("This is taking longer than usual…");
       });
       const saved = await api<Message[]>(`/api/conversations/${id}/messages`);
-      setMessages(saved);
+      setMessages((items) => saved.map((message, index) => ({ ...message, key: items[index]?.key ?? message.id })));
       await refreshTitle(id, saved.length);
     } catch {
       setMessages((items) => items.filter((item) => item !== pending && item.id !== "reply"));
@@ -283,11 +284,11 @@ export default function Home() {
             <h1>Where would you<br />like to <em>begin?</em></h1>
             <p>Tell me what’s coming up, in Arabic or English,<br className="desktop-break" /> and I’ll put it on your calendar.</p>
             <div className="suggestion-row"><button onClick={() => setDraft("Help me plan my week")}>Plan my week <span>↗</span></button><button onClick={() => setDraft("What’s on my calendar today?")}>What’s on today? <span>↗</span></button><button onClick={() => setDraft("Add ")}>Add an event <span>↗</span></button></div>
-          </div> : <div className="messages-wrap" ref={messagesRef}>{messages.map((message) => <article key={message.id} className={`message message-${message.role}`}>
-            {message.role === "assistant" ? <><div className="message-avatar"><SarjyAvatar size={30} /></div><div className="message-body"><div className="message-author">Sarjy <time>· {messageTime(message.created_at)}</time></div><p>{message.content}</p></div></> : <div className="user-message"><div className="user-bubble">{message.content}</div><time className="message-time">{messageTime(message.created_at)}</time></div>}
+          </div> : <div className="messages-wrap" ref={messagesRef}>{messages.map((message) => <article key={message.key ?? message.id} className={`message message-${message.role}`}>
+            {message.role === "assistant" ? <><div className="message-avatar"><SarjyAvatar size={30} /></div><div className="message-body"><div className="message-author">Sarjy <time>· {messageTime(message.created_at)}</time></div><p className="message-text">{message.content}</p>{message.id === "reply" && status && <p className="status-line" role="status">{status}</p>}</div></> : <div className="user-message"><div className="user-bubble">{message.content}</div><time className="message-time">{messageTime(message.created_at)}</time></div>}
           </article>)}
             {voice && <LiveTranscript typed={typedInCall} />}
-            {status && <article className="message message-assistant status-message"><div className="message-avatar"><SarjyAvatar size={30} /></div><div className="message-body"><div className="message-author">Sarjy</div><p className="status-line" role="status">{status}</p></div></article>}
+            {status && !messages.some((message) => message.id === "reply") && <article className="message message-assistant status-message"><div className="message-avatar"><SarjyAvatar size={30} /></div><div className="message-body"><div className="message-author">Sarjy</div><p className="status-line" role="status">{status}</p></div></article>}
           </div>}
         </div>
 
