@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     stt_model: str = "google/gemini-3.5-transcribe-live"
     tts_model: str = "cartesia/sonic-3"
     tts_voice: str = "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc"
+    # The OAuth client for Google Calendar. Without it, the connect button answers 503.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = "http://localhost:8000/api/google/callback"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

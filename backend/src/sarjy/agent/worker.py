@@ -35,12 +35,14 @@ from sarjy.agent.graph import graph, stream_answer, to_message
 from sarjy.agent.summary import summarize_old_messages
 from sarjy.config import settings
 from sarjy.data.repositories.conversations import ConversationRepository
+from sarjy.data.repositories.google_connections import GoogleConnectionRepository
 from sarjy.data.repositories.messages import MessageRepository
 from sarjy.data.repositories.profiles import ProfileRepository
 from sarjy.data.session import SessionFactory
 from sarjy.voice import AGENT_NAME
 
 conversation_repository = ConversationRepository()
+google_connection_repository = GoogleConnectionRepository()
 message_repository = MessageRepository()
 profile_repository = ProfileRepository()
 
@@ -93,6 +95,7 @@ async def sarjy_voice(ctx: JobContext) -> None:
             db, conversation_id, conversation.summarized_until
         )
         profile = await profile_repository.get_by_id(db, user_id)
+        google = await google_connection_repository.get(db, user_id)
     chat_ctx = ChatContext.empty()
     for row in rows:
         chat_ctx.add_message(role=row.role, content=row.content)
@@ -153,6 +156,7 @@ async def sarjy_voice(ctx: JobContext) -> None:
                 str(conversation_id),
                 channel="voice",
                 timezone=profile.timezone if profile else "UTC",
+                google_connected=google is not None,
                 on_calendar_change=calendar_changed,
             ),
             conversation.summary,

@@ -12,6 +12,8 @@ class SarjyContext:
     channel: str = "text"
     # An IANA name such as "Africa/Cairo". The model reads and writes times in it.
     timezone: str = "UTC"
+    # When true, the tools copy each change to Google Calendar and Sarjy does not offer to connect.
+    google_connected: bool = False
     # Set during a call, to tell the page to reload the calendar. Typed chat learns it from the
     # tool events in the answer stream.
     on_calendar_change: Callable[[], Awaitable[None]] | None = None

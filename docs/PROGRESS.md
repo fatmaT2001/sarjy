@@ -54,7 +54,10 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | 18 | Supabase: run migration `007_text_only_messages.sql`, before pushing the new backend | You | ✅ |
 | 19 | Supabase: run migration `008_calendar.sql` (events table, `profiles.timezone`), before pushing the calendar backend | You | ✅ |
 | 20 | Supabase: run migration `009_google_connections.sql` | You | ✅ |
-| 21 | Add `OPENROUTER_API_KEY` to Vercel and to the LiveKit agent's secrets, before pushing the Muse Ember backend | You | ⬜ |
+| 21 | Add `OPENROUTER_API_KEY` to Vercel and to the LiveKit agent's secrets, before pushing the Muse Ember backend | You | ✅ |
+| 22 | Google Cloud Console, on the project of the sign-in OAuth client: enable the **Google Calendar API**; add the `calendar.events` scope to the consent screen; add test users (you, and the reviewer's Gmail) | You | ⬜ |
+| 23 | Same OAuth client: add the redirect URIs `https://sarjy-voice-fatma.vercel.app/api/google/callback` and `http://localhost:8000/api/google/callback` | You | ⬜ |
+| 24 | Add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` to `backend/.env`, Vercel and the LiveKit agent's secrets; on Vercel also `GOOGLE_REDIRECT_URI=https://sarjy-voice-fatma.vercel.app/api/google/callback` | You | ⬜ |
 
 ### Vercel environment variables
 
@@ -102,7 +105,7 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | Agent: planning-friend prompt (rules, steps, examples, Remember, voice last) | ✅ | ✅ | ⬜ | ⬜ | ⬜ |
 | Frontend: calendar panel (FullCalendar), glow on change, event details, mobile switch | ✅ | — | ⬜ | ⬜ | ⬜ |
 | Live calendar refresh: tool events (typed), room data message (voice) | ✅ | — | ⬜ | ⬜ | ⬜ |
-| External API: Google Calendar sync | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
+| External API: Google Calendar sync | ✅ | ✅ state signing, event format | ⬜ | ⬜ | ⬜ |
 
 ## What the task asks for
 

@@ -76,6 +76,12 @@ export default function Home() {
     api<Conversation[]>("/api/conversations").then(setConversations).catch(() => setError("Could not load your conversations."));
     // Sarjy reads and writes times in this timezone.
     api("/api/profile/timezone", { method: "PUT", body: JSON.stringify({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }).catch(() => {});
+    // Google sends the user back here after connecting the calendar.
+    const google = new URLSearchParams(window.location.search).get("google");
+    if (google) {
+      if (google === "failed") setError("Couldn’t connect Google Calendar. Please try again.");
+      window.history.replaceState(null, "", window.location.pathname);
+    }
     return () => subscription.unsubscribe();
   }, []);
 

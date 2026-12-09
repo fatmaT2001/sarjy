@@ -11,16 +11,18 @@ from zoneinfo import ZoneInfo
 import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sarjy import calendar_sync
 from sarjy.agent import graph as agent
 from sarjy.agent.context import SarjyContext
 from sarjy.agent.summary import SUMMARIZE_AFTER, summarize_old_messages
 from sarjy.config import settings
 from sarjy.data.repositories.conversations import ConversationRepository
 from sarjy.data.repositories.events import EventRepository
+from sarjy.data.repositories.google_connections import GoogleConnectionRepository
 from sarjy.data.repositories.messages import MessageRepository
 from sarjy.data.repositories.profiles import ProfileRepository
 from sarjy.data.session import SessionFactory, engine, get_db_session
@@ -39,6 +41,7 @@ app.add_middleware(
 
 conversation_repository = ConversationRepository()
 event_repository = EventRepository()
+google_connection_repository = GoogleConnectionRepository()
 message_repository = MessageRepository()
 profile_repository = ProfileRepository()
 
@@ -225,6 +228,7 @@ async def send_message(
         session, conversation_id, conversation.summarized_until
     )
     profile = await profile_repository.get_by_id(session, user_id)
+    google = await google_connection_repository.get(session, user_id)
     await message_repository.create(session, conversation_id, user_id, "user", payload.content)
     messages = [agent.to_message(row.role, row.content) for row in rows]
     messages.append(agent.to_message("user", payload.content))
@@ -240,6 +244,7 @@ async def send_message(
                 str(user_id),
                 str(conversation_id),
                 timezone=profile.timezone if profile else "UTC",
+                google_connected=google is not None,
             ),
             memory=profile.long_term_memory if profile else "",
         ):
@@ -336,3 +341,42 @@ async def list_events(
         raise HTTPException(status_code=422, detail="start and end need a UTC offset")
     events = await event_repository.list_between(session, user_id, start, end)
     return [serialize_event(item) for item in events]
+
+
+@app.get("/api/google")
+async def google_status(user_id: CurrentUser, session: DatabaseSession) -> dict[str, bool]:
+    return {"connected": await google_connection_repository.get(session, user_id) is not None}
+
+
+@app.post("/api/google/connect")
+async def connect_google(user_id: CurrentUser) -> dict[str, str]:
+    """The Google consent page the browser goes to. Google sends the user back to the callback."""
+    if not settings.google_client_id:
+        raise HTTPException(status_code=503, detail="Google Calendar is not set up")
+    return {"url": calendar_sync.consent_url(user_id)}
+
+
+@app.get("/api/google/callback")
+async def google_callback(
+    session: DatabaseSession, state: str = "", code: str = ""
+) -> RedirectResponse:
+    # Google's redirect carries no session token; the signed state says whose calendar it is.
+    user_id = calendar_sync.read_state(state)
+    if user_id is None or not code:
+        return RedirectResponse(f"{settings.frontend_url}/?google=failed")
+    try:
+        refresh_token = await calendar_sync.exchange_code(code)
+    except Exception:
+        logger.exception("Google sign-in for the calendar failed")
+        return RedirectResponse(f"{settings.frontend_url}/?google=failed")
+    profile = await profile_repository.get_by_id(session, user_id)
+    await google_connection_repository.save(session, user_id, refresh_token)
+    await calendar_sync.copy_upcoming(user_id, profile.timezone if profile else "UTC")
+    return RedirectResponse(f"{settings.frontend_url}/?google=connected")
+
+
+@app.delete("/api/google", status_code=status.HTTP_204_NO_CONTENT)
+async def disconnect_google(user_id: CurrentUser, session: DatabaseSession) -> None:
+    connection = await google_connection_repository.delete(session, user_id)
+    if connection is not None:
+        await calendar_sync.revoke(connection.refresh_token)

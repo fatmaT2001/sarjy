@@ -155,11 +155,30 @@ The user is talking to you out loud, and everything you write is read aloud. Thi
 """
 
 
-def build_prompt(memory: str, summary: str, channel: str, timezone: str = "UTC") -> str:
+GOOGLE_CONNECTED = """# Google Calendar
+
+The user connected their Google Calendar, so every change you make is copied there too. Say so only when they ask."""
+
+GOOGLE_NOT_CONNECTED = """# Google Calendar
+
+The user has not connected their Google Calendar. The first time you add events in a conversation, end your reply by offering once to copy their plans there too. You cannot connect it yourself: the user taps "Connect Google Calendar" above the calendar.
+  - Yes: "Added your piano lesson for Wednesday at 5. Want your plans in Google Calendar too? Tap Connect Google Calendar above the calendar."
+  - No: offering again later in the conversation, or after the user said no."""
+
+
+def build_prompt(
+    memory: str,
+    summary: str,
+    channel: str,
+    timezone: str = "UTC",
+    google_connected: bool = False,
+) -> str:
     now = datetime.now(ZoneInfo(timezone))
     user = f"""# Now
 
 {now:%A %Y-%m-%d, %H:%M}, timezone {timezone}.
+
+{GOOGLE_CONNECTED if google_connected else GOOGLE_NOT_CONNECTED}
 
 # What you remember about the user
 

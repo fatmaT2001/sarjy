@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -8,6 +9,7 @@ from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
+from sarjy import calendar_sync
 from sarjy.agent.context import SarjyContext
 from sarjy.data.models import Event
 from sarjy.data.repositories.events import EventRepository
@@ -78,7 +80,11 @@ def describe(event: Event, timezone: str) -> str:
     return f"{event.id} | {event.title} | {when}{notes}"
 
 
-async def calendar_changed(context: SarjyContext) -> None:
+async def calendar_changed(
+    context: SarjyContext, saved: Sequence[Event] = (), removed: Sequence[Event] = ()
+) -> None:
+    if context.google_connected:
+        await calendar_sync.sync(UUID(context.user_id), context.timezone, saved, removed)
     if context.on_calendar_change is None:
         return
     # The change is saved; a page that misses the refresh shows it on its next load.
@@ -184,7 +190,7 @@ async def add_events(events: list[NewEvent], runtime: ToolRuntime[SarjyContext])
         )
     async with SessionFactory() as db:
         created = await event_repository.create(db, UUID(runtime.context.user_id), items)
-    await calendar_changed(runtime.context)
+    await calendar_changed(runtime.context, saved=created)
     return "Added:\n" + "\n".join(describe(event, timezone) for event in created)
 
 
@@ -213,7 +219,7 @@ async def change_events(changes: list[EventChange], runtime: ToolRuntime[SarjyCo
                 problems or ["no changes"]
             )
         await event_repository.update(db, updates)
-    await calendar_changed(runtime.context)
+    await calendar_changed(runtime.context, saved=[event for event, _ in updates])
     return "Changed:\n" + "\n".join(describe(event, timezone) for event, _ in updates)
 
 
@@ -232,5 +238,5 @@ async def remove_events(event_ids: list[str], runtime: ToolRuntime[SarjyContext]
                 f"Nothing was removed: {NOT_FOUND}. Unknown: {', '.join(missing) or 'none given'}"
             )
         await event_repository.delete(db, list(owned.values()))
-    await calendar_changed(runtime.context)
+    await calendar_changed(runtime.context, removed=list(owned.values()))
     return "Removed: " + ", ".join(event.title for event in owned.values())

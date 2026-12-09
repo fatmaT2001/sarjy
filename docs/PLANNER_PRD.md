@@ -41,6 +41,10 @@ setup. Google Calendar is where people already live, so connecting it turns what
 Sarjy into reminders on your phone. The sync is one way (Sarjy to Google) and opt-in, so nothing
 touches a user's real calendar unless they ask for it.
 
+On connecting, the events already planned for the next 90 days are copied. After that, each add,
+change and removal is copied as Sarjy makes it. Disconnecting stops the copying; the events
+already in Google stay there. A failed copy is logged and never fails Sarjy's own change.
+
 ## Architecture
 
 - **Frontend:** Next.js on Vercel. The calendar uses FullCalendar.

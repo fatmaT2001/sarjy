@@ -6,7 +6,7 @@ import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import type { EventContentArg } from "@fullcalendar/core";
 import { useDataChannel } from "@livekit/components-react";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { api, type CalendarEvent } from "@/lib/api";
 
 const views = [["timeGridDay", "Day"], ["timeGridWeek", "Week"], ["dayGridMonth", "Month"]] as const;
@@ -52,6 +52,33 @@ export function CalendarPanel({ version, onClose }: { version: number; onClose: 
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
   const shownVersion = useRef(version);
   const shownEvents = useRef<CalendarEvent[]>([]);
+  const [google, setGoogle] = useState<boolean | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
+
+  useEffect(() => {
+    api<{ connected: boolean }>("/api/google").then(({ connected }) => setGoogle(connected)).catch(() => {});
+  }, []);
+
+  async function connectGoogle() {
+    setGoogleBusy(true);
+    try {
+      const { url } = await api<{ url: string }>("/api/google/connect", { method: "POST" });
+      window.location.href = url;
+    } catch {
+      setGoogleBusy(false);
+    }
+  }
+
+  async function disconnectGoogle() {
+    if (!window.confirm("Stop copying your plans to Google Calendar? Events already there stay.")) return;
+    setGoogleBusy(true);
+    try {
+      await api("/api/google", { method: "DELETE" });
+      setGoogle(false);
+    } finally {
+      setGoogleBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!range) return;
@@ -92,6 +119,11 @@ export function CalendarPanel({ version, onClose }: { version: number; onClose: 
       <div className="calendar-views" role="tablist">{views.map(([name, label]) => <button key={name} role="tab" aria-selected={view === name} onClick={() => calendar()?.changeView(name)}>{label}</button>)}</div>
       <button className="icon-button calendar-close" onClick={onClose} aria-label="Back to chat"><X size={18} /></button>
     </header>
+    {google !== null && <div className="google-bar">
+      {google
+        ? <button className="google-sync is-connected" onClick={disconnectGoogle} disabled={googleBusy} title="Disconnect Google Calendar"><Check size={13} /> Synced with Google Calendar</button>
+        : <button className="google-sync" onClick={connectGoogle} disabled={googleBusy}>{googleBusy ? "Opening Google…" : "Connect Google Calendar"}</button>}
+    </div>}
     {loaded && !events.length && <p className="calendar-empty">Nothing here yet. Ask Sarjy to plan your week.</p>}
     <div className="calendar-body">
       <FullCalendar
@@ -115,6 +147,7 @@ export function CalendarPanel({ version, onClose }: { version: number; onClose: 
       <div className="memory-header"><h2 dir="auto">{selected.title}</h2><button className="icon-button" onClick={() => setSelected(null)} aria-label="Close"><X size={18} /></button></div>
       <p className="event-when">{when(selected)}</p>
       {selected.notes && <p className="memory-text" dir="auto">{selected.notes}</p>}
+      {selected.synced && <p className="event-synced"><Check size={12} /> In your Google Calendar</p>}
       <p className="event-hint">To change it, ask Sarjy.</p>
     </div></div>}
   </aside>;
