@@ -4,4 +4,8 @@ WORKDIR /app
 COPY pyproject.toml README.md* ./
 COPY src ./src
 RUN pip install --no-cache-dir ".[agent]"
+# Baked into the image so a call does not wait for the VAD and turn detector models.
+# Importing the worker reads the settings, so the build gives placeholders; LiveKit Cloud gives the real ones.
+RUN DATABASE_URL=postgresql://build@localhost/build SUPABASE_URL=https://build SUPABASE_ANON_KEY=build \
+    GEMINI_API_KEY=build GROQ_API_KEY=build python -m sarjy.agent.worker download-files
 CMD ["python", "-m", "sarjy.agent.worker", "start"]

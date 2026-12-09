@@ -6,7 +6,7 @@ Marks: ✅ done · 🟡 in progress · ⬜ not started · ❌ needs rework · �
 
 ## Architecture
 
-Sarjy uses a voice pipeline: speech-to-text, then a LangGraph graph with Gemini Flash, then text-to-speech, all inside a LiveKit agent worker. Typed messages go through the same LangGraph graph. LangGraph runs inside our own code, so there is no LangGraph server to host.
+Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_agent` with middleware) on Gemini Flash, then text-to-speech, all inside a LiveKit agent worker. Typed messages go through the same agent. The agent runs inside our own code, so there is no LangGraph server to host.
 
 | Part | Where it runs | Cost |
 |---|---|---|
@@ -15,16 +15,18 @@ Sarjy uses a voice pipeline: speech-to-text, then a LangGraph graph with Gemini 
 | Voice agent worker (LiveKit Agents + LangGraph) | LiveKit Cloud | free, 1,000 agent minutes a month |
 | Auth and database | Supabase | free |
 | Model | Gemini API | free tier |
-| Speech-to-text and text-to-speech | to decide | to decide |
+| Speech-to-text and text-to-speech | Groq Whisper; voice through LiveKit Inference (Cartesia to try) | Groq free tier; LiveKit Build credit ($2.50) for voice trials |
 
 ## Open decisions
 
 | Decision | Status |
 |---|---|
 | Voice approach | ✅ Pipeline with LangGraph, not Gemini Live |
-| Speech-to-text and text-to-speech provider | ⬜ |
-| Where conversation context lives: LangGraph checkpoints, or our `messages` table plus a summary | ⬜ |
+| Speech-to-text | ✅ Google `gemini-3.5-transcribe-live` through LiveKit Inference, Arabic and English. Groq Whisper guessed the wrong language on short Arabic clips and gave no language for the turn detector |
+| Text-to-speech | 🟡 Cartesia `sonic-3` through LiveKit Inference (speaks Arabic and English; ElevenLabs is not offered there); move to Cartesia's own key when the LiveKit credit runs out |
+| Where conversation context lives | ✅ LiveKit's pattern for LangChain agents, no checkpointer: the graph gets the conversation's summary plus the messages after it, from `messages` for typed chat and from LiveKit's chat context during a call. Only user and assistant text is saved; tool calls stay inside each run. Past 20 messages after the summary, all but the last 10 fold into `conversations.summary` (after a typed reply and at the end of a call) |
 | External API | ⬜ |
+| Chat model | ✅ `gemini-3.5-flash` (2.5 is closed to new accounts); fallback on Groq (`openai/gpt-oss-120b`); thinking set to minimum for speed |
 | Deep dive | ⬜ leaning toward multistep workflows |
 
 ## Technical setup
@@ -39,13 +41,16 @@ Sarjy uses a voice pipeline: speech-to-text, then a LangGraph graph with Gemini 
 | 6 | Backend dependencies installed with uv | Claude | ✅ |
 | 7 | Supabase: turn on **Allow anonymous sign-ins** (for the guest button) | You | ⬜ |
 | 8 | Supabase: run migration `004_drop_langgraph_thread_id.sql` in the SQL editor | You | ✅ |
-| 9 | Speech-to-text and text-to-speech account and API key | You | ⬜ waits on the provider decision |
+| 9 | Speech-to-text and text-to-speech account and API key | You | 🟡 Groq key ✅; voice key after choosing by ear |
 | 10 | Add `vercel.json` (frontend and API as one Vercel project), move health check to `/api/health`, refresh `uv.lock` | Claude | ✅ |
 | 11 | Vercel: import the repo as a multi-service project and add the environment variables (list below) | You | ✅ https://sarjy-voice-fatma.vercel.app (LiveKit vars to add) |
 | 12 | Supabase: add the Vercel URL as Site URL and to Redirect URLs | You | ⬜ |
 | 13 | Google OAuth consent screen: publish the app, or only listed test users can sign in with Google. Guests work either way. | You | ⬜ |
 | 14 | Install the LiveKit CLI (`winget install LiveKit.LiveKitCLI`) and run `lk cloud auth` | You | ⬜ |
 | 15 | Deploy the agent worker to LiveKit Cloud (`lk agent create` from `backend/`) with its secrets | Claude gives the command, you run it | ⬜ |
+| 16 | Supabase: run migration `006_agent_history_and_summary.sql` in the SQL editor | You | ✅ |
+| 17 | Vercel: add `GROQ_API_KEY` | You | ✅ |
+| 18 | Supabase: run migration `007_text_only_messages.sql`, before pushing the new backend | You | ⬜ |
 
 ### Vercel environment variables
 
@@ -59,30 +64,30 @@ Sarjy uses a voice pipeline: speech-to-text, then a LangGraph graph with Gemini 
 | `SUPABASE_ANON_KEY` | from `backend/.env` |
 | `FRONTEND_URL` | the Vercel URL |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | from `backend/.env` |
-| `GEMINI_API_KEY` | from `backend/.env` |
+| `GEMINI_API_KEY`, `GROQ_API_KEY` | from `backend/.env` |
 
 ## Build status
 
 | Part | Written | Unit tests | Tested locally | Deployed | Tested in production |
 |---|---|---|---|---|---|
-| Sign in: email, Google | ✅ | — | ✅ | ⬜ | ⬜ |
-| Sign in: guest button | ✅ | — | ⬜ | ⬜ | ⬜ |
-| API: conversations list, create, rename, delete | ✅ | ⬜ | ⬜ | ⬜ | ⬜ |
-| API: messages list | ✅ | ⬜ | ⬜ | ⬜ | ⬜ |
-| API: memory get and clear | ✅ | ⬜ | ⬜ | ⬜ | ⬜ |
-| API: typed message and answer | ❌ moves to the LangGraph graph | ⬜ | ⬜ | ⬜ | ⬜ |
-| API: voice token (room per call, agent dispatch) | ✅ | 🟡 written, not run | ⬜ | ⬜ | ⬜ |
-| API: conversation title generation | ✅ | ⬜ | ⬜ | ⬜ | ⬜ |
-| Database connection for Vercel (transaction pooler) | ✅ | — | ⬜ | ⬜ | ⬜ |
-| LangGraph graph: Gemini Flash, prompt, memory tool | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
-| Conversation context (history and summary) | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
-| Voice worker: speech-to-text, turn detection, graph, text-to-speech | ❌ written for Gemini Live, to redo | ⬜ | ⬜ | ⬜ | ⬜ |
-| Voice worker: save every turn to `messages` | ✅ | ⬜ | ⬜ | ⬜ | ⬜ |
-| Frontend: conversation list, open, new, delete | ✅ | — | ⬜ | ⬜ | ⬜ |
-| Frontend: typed chat | ✅ | — | ⬜ | ⬜ | ⬜ |
-| Frontend: voice call with mute, end, live transcript | ✅ | — | ⬜ | ⬜ | ⬜ |
-| Frontend: "What Sarjy remembers" with clear | ✅ | — | ⬜ | ⬜ | ⬜ |
-| Frontend production build | ✅ | — | 🟡 passed before today's changes | ⬜ | ⬜ |
+| Sign in: email, Google | ✅ | — | ✅ | ✅ | ✅ Google |
+| Sign in: guest button | ✅ | — | ⬜ | ✅ | ⬜ |
+| API: conversations list, create, rename, delete | ✅ | ⬜ | ⬜ | ✅ | 🟡 list and create pass |
+| API: messages list | ✅ | ⬜ | ⬜ | ✅ | ✅ |
+| API: memory get and clear | ✅ | ⬜ | ⬜ | ✅ | ⬜ |
+| API: typed message and answer through the agent | ✅ | — | ⬜ | ⬜ | ⬜ |
+| API: voice token (room per call, agent dispatch) | ✅ | 🟡 written, not run | ⬜ | ✅ | ✅ room connects |
+| API: conversation title generation | ✅ | ⬜ | ⬜ | ✅ | ✅ |
+| Database connection for Vercel (transaction pooler) | ✅ | — | ✅ | ✅ | ✅ |
+| Agent: `create_agent`, Gemini Flash with Groq fallback, prompt, memory tool, tool retry | ✅ | ✅ prompt | ⬜ | ⬜ | ⬜ |
+| Conversation context: summary plus recent messages, running summary | ✅ | ⬜ | ⬜ | ⬜ | ⬜ |
+| Voice worker: LiveKit LangChain adapter, Google speech-to-text, turn detection, Cartesia voice | ✅ | — | 🟡 first version answered by voice | ⬜ | ⬜ |
+| Voice worker: save every message as LiveKit commits it | ✅ | — | ⬜ | ⬜ | ⬜ |
+| Frontend: conversation list, open, new, delete | ✅ | — | ⬜ | ✅ | 🟡 list, open, new pass |
+| Frontend: typed chat | ✅ | — | ⬜ | ✅ | ✅ |
+| Frontend: voice call with mute, end, live transcript | ✅ | — | ⬜ | ✅ | 🟡 connects; waits for the worker |
+| Frontend: "What Sarjy remembers" with clear | ✅ | — | ⬜ | ✅ | ⬜ |
+| Frontend production build | ✅ | — | ✅ | ✅ | ✅ |
 | External API tool | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
 
 ## What the task asks for

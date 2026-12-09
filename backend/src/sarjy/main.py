@@ -1,20 +1,20 @@
 from typing import Annotated
 from uuid import UUID
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-import httpx
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from sarjy import assistant
+from sarjy.agent import graph as agent
+from sarjy.agent.summary import summarize_old_messages
 from sarjy.config import settings
 from sarjy.data.repositories.conversations import ConversationRepository
 from sarjy.data.repositories.messages import MessageRepository
 from sarjy.data.repositories.profiles import ProfileRepository
 from sarjy.data.session import engine, get_db_session
 from sarjy.voice import create_voice_token
-
 
 app = FastAPI(title="Sarjy API", version="0.1.0")
 app.add_middleware(
@@ -54,12 +54,17 @@ async def get_current_user(authorization: Annotated[str | None, Header()] = None
         async with httpx.AsyncClient(timeout=8) as client:
             response = await client.get(
                 f"{settings.supabase_url}/auth/v1/user",
-                headers={"apikey": settings.supabase_anon_key, "Authorization": f"Bearer {access_token}"},
+                headers={
+                    "apikey": settings.supabase_anon_key,
+                    "Authorization": f"Bearer {access_token}",
+                },
             )
             response.raise_for_status()
             user_id = response.json()["id"]
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session") from exc
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session"
+        ) from exc
     return UUID(user_id)
 
 
@@ -103,28 +108,41 @@ async def list_conversations(user_id: CurrentUser, session: DatabaseSession) -> 
 
 
 @app.post("/api/conversations", status_code=status.HTTP_201_CREATED)
-async def create_conversation(payload: ConversationCreate, user_id: CurrentUser, session: DatabaseSession) -> dict:
+async def create_conversation(
+    payload: ConversationCreate, user_id: CurrentUser, session: DatabaseSession
+) -> dict:
     conversation = await conversation_repository.create(session, user_id, payload.title)
     return serialize_conversation(conversation)
 
 
 @app.patch("/api/conversations/{conversation_id}")
-async def update_conversation(conversation_id: UUID, payload: ConversationUpdate, user_id: CurrentUser, session: DatabaseSession) -> dict:
-    conversation = await conversation_repository.update_title(session, conversation_id, user_id, payload.title)
+async def update_conversation(
+    conversation_id: UUID,
+    payload: ConversationUpdate,
+    user_id: CurrentUser,
+    session: DatabaseSession,
+) -> dict:
+    conversation = await conversation_repository.update_title(
+        session, conversation_id, user_id, payload.title
+    )
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return serialize_conversation(conversation)
 
 
 @app.delete("/api/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_conversation(conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession) -> None:
+async def delete_conversation(
+    conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession
+) -> None:
     deleted = await conversation_repository.delete(session, conversation_id, user_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
 
 @app.get("/api/conversations/{conversation_id}/messages")
-async def list_messages(conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession) -> list[dict]:
+async def list_messages(
+    conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession
+) -> list[dict]:
     messages = await message_repository.list_for_conversation(session, conversation_id, user_id)
     if messages is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -132,38 +150,43 @@ async def list_messages(conversation_id: UUID, user_id: CurrentUser, session: Da
 
 
 @app.post("/api/conversations/{conversation_id}/messages", status_code=status.HTTP_201_CREATED)
-async def send_message(conversation_id: UUID, payload: MessageCreate, user_id: CurrentUser, session: DatabaseSession) -> list[dict]:
-    """Typed message outside a voice call: save it, answer with the text model, save the answer."""
-    user_message = await message_repository.create(session, conversation_id, user_id, "user", payload.content)
+async def send_message(
+    conversation_id: UUID, payload: MessageCreate, user_id: CurrentUser, session: DatabaseSession
+) -> list[dict]:
+    """Typed message outside a voice call: save it, let the agent answer, save the answer."""
+    user_message = await message_repository.create(
+        session, conversation_id, user_id, "user", payload.content
+    )
     if user_message is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    profile = await profile_repository.get_by_id(session, user_id)
-    history = await message_repository.list_recent(session, conversation_id, assistant.HISTORY_LIMIT)
-
-    async def save_memory(memory: str) -> None:
-        await profile_repository.update_memory(session, user_id, memory)
-
-    answer = await assistant.reply(history, profile.long_term_memory if profile else "", save_memory)
+    answer = await agent.reply(user_id, conversation_id)
     assistant_message = await message_repository.create(
-        session, conversation_id, user_id, "assistant", answer or "Sorry, I couldn't answer that."
+        session, conversation_id, user_id, "assistant", answer
     )
+    await summarize_old_messages(conversation_id)
     return [serialize_message(user_message), serialize_message(assistant_message)]
 
 
 @app.post("/api/conversations/{conversation_id}/title")
-async def generate_title(conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession) -> dict:
+async def generate_title(
+    conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession
+) -> dict:
     history = await message_repository.list_for_conversation(session, conversation_id, user_id)
     if history is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
     if not history:
         raise HTTPException(status_code=409, detail="Conversation has no messages yet")
-    title = await assistant.generate_title(history[: assistant.HISTORY_LIMIT])
-    conversation = await conversation_repository.update_title(session, conversation_id, user_id, title)
+    title = await agent.generate_title([(m.role, m.content) for m in history])
+    conversation = await conversation_repository.update_title(
+        session, conversation_id, user_id, title
+    )
     return serialize_conversation(conversation)
 
 
 @app.post("/api/conversations/{conversation_id}/voice")
-async def start_voice(conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession) -> dict[str, str]:
+async def start_voice(
+    conversation_id: UUID, user_id: CurrentUser, session: DatabaseSession
+) -> dict[str, str]:
     if await conversation_repository.get_owned(session, conversation_id, user_id) is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return create_voice_token(user_id, conversation_id)
@@ -178,7 +201,9 @@ async def get_memory(user_id: CurrentUser, session: DatabaseSession) -> dict[str
 
 
 @app.put("/api/memory")
-async def update_memory(payload: MemoryUpdate, user_id: CurrentUser, session: DatabaseSession) -> dict[str, str]:
+async def update_memory(
+    payload: MemoryUpdate, user_id: CurrentUser, session: DatabaseSession
+) -> dict[str, str]:
     profile = await profile_repository.update_memory(session, user_id, payload.long_term_memory)
     if profile is None:
         raise HTTPException(status_code=404, detail="User profile not found")

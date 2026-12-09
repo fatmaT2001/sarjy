@@ -17,7 +17,9 @@ def create_voice_token(user_id: UUID, conversation_id: UUID) -> dict[str, str]:
         .with_identity(f"user-{user_id}")
         .with_grants(api.VideoGrants(room_join=True, room=room))
         .with_room_config(
-            api.RoomConfiguration(agents=[api.RoomAgentDispatch(agent_name=AGENT_NAME, metadata=metadata)])
+            api.RoomConfiguration(
+                agents=[api.RoomAgentDispatch(agent_name=AGENT_NAME, metadata=metadata)]
+            )
         )
         .to_jwt()
     )

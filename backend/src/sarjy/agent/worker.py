@@ -1,80 +1,133 @@
-"""LiveKit voice worker: one Gemini Live session per call, primed with the user's memory and the
-conversation's recent messages. Every spoken or typed turn is saved to the conversation."""
+"""LiveKit voice worker, in LiveKit's pattern for LangChain agents: LiveKit's chat context holds the
+call's conversation, and Sarjy's agent (graph.py) answers each turn from it.
+
+The call starts from the conversation's summary and saved messages, and every message is saved as
+it is committed, so typed chat and later calls pick up where the call ended.
+"""
 
 import asyncio
 import json
+import re
+from collections.abc import AsyncIterator
+from typing import Any
 from uuid import UUID
 
-from dotenv import load_dotenv
-
-load_dotenv()  # the LiveKit CLI reads LIVEKIT_* from the process environment
-
-from google.genai import types  # noqa: E402
-from livekit.agents import (  # noqa: E402
+from langchain_core.messages import AIMessageChunk
+from livekit.agents import (
     Agent,
     AgentServer,
     AgentSession,
     ChatContext,
     ConversationItemAddedEvent,
     JobContext,
-    RunContext,
+    JobProcess,
+    TurnHandlingOptions,
+    UserInputTranscribedEvent,
     cli,
-    function_tool,
+    inference,
+    llm,
     room_io,
 )
-from livekit.plugins import google  # noqa: E402
+from livekit.plugins import langchain, silero
+from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
-from sarjy.assistant import HISTORY_LIMIT, MEMORY_TOOL_DESCRIPTION, build_instructions  # noqa: E402
-from sarjy.config import settings  # noqa: E402
-from sarjy.data.repositories.messages import MessageRepository  # noqa: E402
-from sarjy.data.repositories.profiles import ProfileRepository  # noqa: E402
-from sarjy.data.session import SessionFactory  # noqa: E402
-from sarjy.voice import AGENT_NAME  # noqa: E402
+from sarjy.agent.context import SarjyContext
+from sarjy.agent.graph import graph, to_message
+from sarjy.agent.summary import summarize_old_messages
+from sarjy.config import settings
+from sarjy.data.repositories.conversations import ConversationRepository
+from sarjy.data.repositories.messages import MessageRepository
+from sarjy.data.session import SessionFactory
+from sarjy.voice import AGENT_NAME
 
+conversation_repository = ConversationRepository()
 message_repository = MessageRepository()
-profile_repository = ProfileRepository()
+
+ARABIC = re.compile(r"[؀-ۿ]")
+GREETING = "Hi, I'm Sarjy. How can I help?"
 
 
 class SarjyAgent(Agent):
-    def __init__(self, user_id: UUID, memory: str, chat_ctx: ChatContext) -> None:
-        super().__init__(instructions=build_instructions(memory), chat_ctx=chat_ctx)
-        self._user_id = user_id
+    def __init__(self, context: SarjyContext, summary: str, chat_ctx: ChatContext) -> None:
+        # The adapter is the session's LLM; llm_node runs the same graph and picks what is spoken.
+        super().__init__(
+            instructions="",  # the agent's middleware writes the prompt
+            chat_ctx=chat_ctx,
+            llm=langchain.LLMAdapter(graph=graph, context=context),
+        )
+        self.context = context
+        self.summary = summary
 
-    @function_tool(description=MEMORY_TOOL_DESCRIPTION)
-    async def update_memory(self, context: RunContext, memory: str) -> str:
-        async with SessionFactory() as db:
-            await profile_repository.update_memory(db, self._user_id, memory)
-        await self.update_instructions(build_instructions(memory))
-        return "Saved."
+    async def llm_node(
+        self, chat_ctx: llm.ChatContext, tools: list, model_settings: Any
+    ) -> AsyncIterator[str]:
+        messages = [
+            to_message(item.role, item.text_content)
+            for item in chat_ctx.messages()
+            if item.role in ("user", "assistant") and item.text_content
+        ]
+        async for chunk, metadata in graph.astream(
+            {"messages": messages, "summary": self.summary},
+            context=self.context,
+            stream_mode="messages",
+        ):
+            # Only the model's own words are spoken, never tool results.
+            if (
+                metadata["langgraph_node"] == "model"
+                and isinstance(chunk, AIMessageChunk)
+                and chunk.text
+            ):
+                yield chunk.text
 
 
-server = AgentServer()
+def prewarm(proc: JobProcess) -> None:
+    proc.userdata["vad"] = silero.VAD.load()
+
+
+server = AgentServer(
+    ws_url=settings.livekit_url,
+    api_key=settings.livekit_api_key,
+    api_secret=settings.livekit_api_secret,
+)
+server.setup_fnc = prewarm
 
 
 @server.rtc_session(agent_name=AGENT_NAME)
 async def sarjy_voice(ctx: JobContext) -> None:
     metadata = json.loads(ctx.job.metadata)
-    user_id = UUID(metadata["user_id"])
-    conversation_id = UUID(metadata["conversation_id"])
+    user_id, conversation_id = UUID(metadata["user_id"]), UUID(metadata["conversation_id"])
 
     async with SessionFactory() as db:
-        profile = await profile_repository.get_by_id(db, user_id)
-        history = await message_repository.list_recent(db, conversation_id, HISTORY_LIMIT)
+        conversation = await conversation_repository.get_owned(db, conversation_id, user_id)
+        rows = await message_repository.list_after(
+            db, conversation_id, conversation.summarized_until
+        )
     chat_ctx = ChatContext.empty()
-    for message in history:
-        chat_ctx.add_message(role=message.role, content=message.content)
+    for row in rows:
+        chat_ctx.add_message(role=row.role, content=row.content)
 
     session = AgentSession(
-        llm=google.realtime.RealtimeModel(
-            model=settings.gemini_live_model,
-            api_key=settings.gemini_api_key,
-            voice=settings.gemini_live_voice,
-            # Drops the oldest turns instead of ending the session when the context fills up.
-            context_window_compression=types.ContextWindowCompressionConfig(
-                sliding_window=types.SlidingWindow()
-            ),
-        )
+        vad=ctx.proc.userdata["vad"],
+        stt=inference.STT(
+            model=settings.stt_model,
+            api_key=settings.livekit_api_key,
+            api_secret=settings.livekit_api_secret,
+            extra_kwargs={"language_codes": ["ar", "en"]},
+        ),
+        tts=inference.TTS(
+            model=settings.tts_model,
+            voice=settings.tts_voice,
+            api_key=settings.livekit_api_key,
+            api_secret=settings.livekit_api_secret,
+        ),
+        turn_handling=TurnHandlingOptions(turn_detection=MultilingualModel()),
     )
+
+    @session.on("user_input_transcribed")
+    def _on_transcript(event: UserInputTranscribedEvent) -> None:
+        # The voice speaks the language the user just spoke.
+        if event.is_final:
+            session.tts.update_options(language="ar" if ARABIC.search(event.transcript) else "en")
 
     # One save at a time keeps the saved order the same as the spoken order.
     save_lock = asyncio.Lock()
@@ -87,26 +140,28 @@ async def sarjy_voice(ctx: JobContext) -> None:
     @session.on("conversation_item_added")
     def _on_item(event: ConversationItemAddedEvent) -> None:
         item = event.item
-        if item.type != "message" or item.role not in ("user", "assistant") or not item.text_content:
-            return
-        task = asyncio.create_task(save(item.role, item.text_content))
-        saves.add(task)
-        task.add_done_callback(saves.discard)
+        if item.type == "message" and item.role in ("user", "assistant") and item.text_content:
+            task = asyncio.create_task(save(item.role, item.text_content))
+            saves.add(task)
+            task.add_done_callback(saves.discard)
 
-    async def finish_saves(_reason: str) -> None:
-        await asyncio.gather(*list(saves), return_exceptions=True)
+    async def finish(_reason: str) -> None:
+        await asyncio.gather(*saves, return_exceptions=True)
+        await summarize_old_messages(conversation_id)
 
-    ctx.add_shutdown_callback(finish_saves)
+    ctx.add_shutdown_callback(finish)
 
     await session.start(
-        agent=SarjyAgent(user_id, profile.long_term_memory if profile else "", chat_ctx),
+        agent=SarjyAgent(
+            SarjyContext(str(user_id), str(conversation_id), channel="voice"),
+            conversation.summary,
+            chat_ctx,
+        ),
         room=ctx.room,
         room_options=room_io.RoomOptions(delete_room_on_close=True),
     )
     await ctx.connect()
-    session.generate_reply(
-        instructions="Greet the user in one short sentence. If you have talked before, pick up naturally."
-    )
+    session.say(GREETING, add_to_chat_ctx=False)
 
 
 if __name__ == "__main__":

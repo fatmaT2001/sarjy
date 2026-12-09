@@ -11,8 +11,12 @@ class Settings(BaseSettings):
     livekit_api_secret: str = ""
     gemini_api_key: str
     gemini_chat_model: str = "gemini-3.5-flash"
-    gemini_live_model: str = "gemini-2.5-flash-native-audio-preview-12-2025"
-    gemini_live_voice: str = "Aoede"
+    groq_api_key: str
+    groq_chat_model: str = "openai/gpt-oss-120b"
+    # Through LiveKit Inference, so the LiveKit keys pay for them. Both handle Arabic and English.
+    stt_model: str = "google/gemini-3.5-transcribe-live"
+    tts_model: str = "cartesia/sonic-3"
+    tts_voice: str = "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
