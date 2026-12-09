@@ -1,1 +1,1 @@
-alter table public.conversations drop column langgraph_thread_id;
+alter table public.conversations drop column if exists langgraph_thread_id;

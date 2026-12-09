@@ -38,10 +38,10 @@ Sarjy uses a voice pipeline: speech-to-text, then a LangGraph graph with Gemini 
 | 5 | LiveKit Cloud project, URL and keys in `backend/.env` | You | ✅ (keys not tested yet) |
 | 6 | Backend dependencies installed with uv | Claude | ✅ |
 | 7 | Supabase: turn on **Allow anonymous sign-ins** (for the guest button) | You | ⬜ |
-| 8 | Supabase: run migration `004_drop_langgraph_thread_id.sql` in the SQL editor | You | ⬜ |
+| 8 | Supabase: run migration `004_drop_langgraph_thread_id.sql` in the SQL editor | You | ✅ |
 | 9 | Speech-to-text and text-to-speech account and API key | You | ⬜ waits on the provider decision |
 | 10 | Add `vercel.json` (frontend and API as one Vercel project), move health check to `/api/health`, refresh `uv.lock` | Claude | ✅ |
-| 11 | Vercel: import the repo as a multi-service project and add the environment variables (list below) | You | 🟡 at the import screen |
+| 11 | Vercel: import the repo as a multi-service project and add the environment variables (list below) | You | ✅ https://sarjy-voice-fatma.vercel.app (LiveKit vars to add) |
 | 12 | Supabase: add the Vercel URL as Site URL and to Redirect URLs | You | ⬜ |
 | 13 | Google OAuth consent screen: publish the app, or only listed test users can sign in with Google. Guests work either way. | You | ⬜ |
 | 14 | Install the LiveKit CLI (`winget install LiveKit.LiveKitCLI`) and run `lk cloud auth` | You | ⬜ |
