@@ -20,6 +20,8 @@ export async function middleware(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser();
   const isAuthPage = request.nextUrl.pathname.startsWith("/auth");
+  // Google's consent screen links to the privacy policy, for people who are not signed in.
+  if (request.nextUrl.pathname === "/privacy") return response;
   if (!user && !isAuthPage) return NextResponse.redirect(new URL("/auth", request.url));
   if (user && isAuthPage) return NextResponse.redirect(new URL("/", request.url));
   return response;
