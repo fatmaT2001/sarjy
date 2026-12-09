@@ -1,4 +1,5 @@
 import { Compass } from "lucide-react";
+import { SubmitButton } from "../submit-button";
 import { signIn, signInAsGuest, signInWithGoogle, signUp } from "./actions";
 
 export default async function AuthPage({ searchParams }: { searchParams: Promise<{ error?: string; message?: string; mode?: string }> }) {
@@ -15,11 +16,11 @@ export default async function AuthPage({ searchParams }: { searchParams: Promise
       <form action={isSignup ? signUp : signIn} className="auth-form">
         <label>Email address<input name="email" type="email" autoComplete="email" placeholder="you@example.com" required /></label>
         <label>Password<input name="password" type="password" autoComplete={isSignup ? "new-password" : "current-password"} placeholder="At least 8 characters" minLength={8} required /></label>
-        <button className="auth-submit" type="submit">{isSignup ? "Create account" : "Sign in"}<span>→</span></button>
+        <SubmitButton className="auth-submit">{isSignup ? "Create account" : "Sign in"}<span>→</span></SubmitButton>
       </form>
       <div className="auth-divider"><span />or continue with<span /></div>
-      <form action={signInWithGoogle}><button type="submit" className="google-button"><GoogleMark /> Continue with Google</button></form>
-      <form action={signInAsGuest}><button type="submit" className="google-button guest-button">Try as a guest</button></form>
+      <form action={signInWithGoogle}><SubmitButton className="google-button"><GoogleMark /> Continue with Google</SubmitButton></form>
+      <form action={signInAsGuest}><SubmitButton className="google-button guest-button">Try as a guest</SubmitButton></form>
       <p className="auth-switch">{isSignup ? "Already have an account?" : "New to Sarjy?"} <a href={isSignup ? "/auth" : "/auth?mode=signup"}>{isSignup ? "Sign in" : "Create an account"}</a></p>
       <div className="auth-footnote">Your conversations are yours. Always.</div>
     </section>

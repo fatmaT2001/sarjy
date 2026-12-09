@@ -87,6 +87,11 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | Frontend: typed chat | ✅ | — | ⬜ | ✅ | ✅ |
 | Frontend: voice call with mute, end, live transcript | ✅ | — | ⬜ | ✅ | 🟡 connects; waits for the worker |
 | Frontend: "What Sarjy remembers" with clear | ✅ | — | ⬜ | ✅ | ⬜ |
+| API: typed answer as events (text, tool start and end, heartbeat, done, error) | ✅ | ✅ | ⬜ | ⬜ | ⬜ |
+| Frontend: status line (thinking, tool label, slow after 10 s, broken after 30 s of silence) | ✅ | — | ⬜ | ⬜ | ⬜ |
+| Frontend: message times, conversation title in the top bar, auto-scroll to the newest message | ✅ | — | 🟡 | ⬜ | ⬜ |
+| Frontend: 3D compass avatar that follows the cursor | ✅ | — | 🟡 | ⬜ | ⬜ |
+| Frontend: buttons dim while their request runs, loading placeholders when opening a chat | ✅ | — | ⬜ | ⬜ | ⬜ |
 | Frontend production build | ✅ | — | ✅ | ✅ | ✅ |
 | External API tool | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
 

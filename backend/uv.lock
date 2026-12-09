@@ -3088,7 +3088,6 @@ source = { editable = "." }
 dependencies = [
     { name = "asyncpg" },
     { name = "fastapi" },
-    { name = "httpx" },
     { name = "langchain" },
     { name = "langchain-google-genai" },
     { name = "langchain-groq" },
@@ -3116,7 +3115,6 @@ dev = [
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.30.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
-    { name = "httpx", specifier = ">=0.27.0" },
     { name = "langchain", specifier = ">=1.2" },
     { name = "langchain-google-genai", specifier = ">=3.0" },
     { name = "langchain-groq", specifier = ">=1.0" },

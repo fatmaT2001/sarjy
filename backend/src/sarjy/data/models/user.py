@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import DateTime, Text, func
@@ -6,6 +7,9 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from sarjy.data.base import Base
+
+if TYPE_CHECKING:
+    from sarjy.data.models.conversation import Conversation
 
 
 class User(Base):

@@ -1,6 +1,8 @@
 import asyncio
+import json
 import logging
 import time
+from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
@@ -35,6 +37,39 @@ app.add_middleware(
 conversation_repository = ConversationRepository()
 message_repository = MessageRepository()
 profile_repository = ProfileRepository()
+
+# Seconds of quiet before a heartbeat. The browser gives up after several missed ones.
+HEARTBEAT_EVERY = 5
+
+
+async def with_heartbeats(events: AsyncIterator[dict]) -> AsyncIterator[dict]:
+    """The events, plus a heartbeat whenever the run is quiet, so the browser can tell a long
+    tool call from a dead connection."""
+    queue: asyncio.Queue = asyncio.Queue()
+
+    # The run stays in one task: cancelling a wait on the queue never touches it.
+    async def pump():
+        try:
+            async for event in events:
+                await queue.put(event)
+        finally:
+            queue.put_nowait(None)
+
+    task = asyncio.create_task(pump())
+    try:
+        while True:
+            try:
+                item = await asyncio.wait_for(queue.get(), HEARTBEAT_EVERY)
+            except TimeoutError:
+                yield {"type": "heartbeat"}
+                continue
+            if item is None:
+                # Raises the run's own error, if it failed.
+                await task
+                return
+            yield item
+    finally:
+        task.cancel()
 
 
 class ConversationCreate(BaseModel):
@@ -173,19 +208,20 @@ async def send_message(
     messages = [agent.to_message(row.role, row.content) for row in rows]
     messages.append(agent.to_message("user", payload.content))
 
-    async def answer():
+    async def run():
         started = time.perf_counter()
         first_word = None
         parts = []
-        async for text in agent.stream_answer(
+        async for event in agent.stream_events(
             messages,
             conversation.summary,
             SarjyContext(str(user_id), str(conversation_id)),
             memory=profile.long_term_memory if profile else "",
         ):
-            first_word = first_word or time.perf_counter() - started
-            parts.append(text)
-            yield text
+            if event["type"] == "text":
+                first_word = first_word or time.perf_counter() - started
+                parts.append(event["text"])
+            yield event
         logger.warning(
             "typed reply: first word %.2fs, full answer %.2fs",
             first_word or 0,
@@ -199,7 +235,17 @@ async def send_message(
         if len(messages) + 1 > SUMMARIZE_AFTER:
             await summarize_old_messages(conversation_id)
 
-    return StreamingResponse(answer(), media_type="text/plain; charset=utf-8")
+    async def answer():
+        try:
+            async for event in with_heartbeats(run()):
+                yield json.dumps(event) + "\n"
+        except Exception:
+            logger.exception("typed reply failed")
+            yield json.dumps({"type": "error"}) + "\n"
+            return
+        yield json.dumps({"type": "done"}) + "\n"
+
+    return StreamingResponse(answer(), media_type="application/x-ndjson")
 
 
 @app.post("/api/conversations/{conversation_id}/title")

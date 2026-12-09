@@ -22,13 +22,57 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
-// Hands over the response text piece by piece, as the server writes it.
-export async function streamText(path: string, init: RequestInit, onText: (text: string) => void) {
-  const response = await request(path, init);
-  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return;
-    onText(value);
+export type StreamEvent =
+  | { type: "text"; text: string }
+  | { type: "tool_start"; name: string }
+  | { type: "tool_end"; name: string; ok: boolean }
+  | { type: "heartbeat" }
+  | { type: "slow" }
+  | { type: "error" }
+  | { type: "done" };
+
+// The server sends a heartbeat every 5 seconds while the run is alive.
+const SLOW_AFTER_MS = 10_000;
+const STALLED_AFTER_MS = 30_000;
+
+/**
+ * Hands over the server's events, one JSON object per line, as they arrive. Adds a `slow` event
+ * after SLOW_AFTER_MS without progress. Fails on an `error` event, on STALLED_AFTER_MS without
+ * any event, heartbeats included, and on a stream that ends without `done`.
+ */
+export async function streamEvents(path: string, init: RequestInit, onEvent: (event: StreamEvent) => void) {
+  const controller = new AbortController();
+  let slow: ReturnType<typeof setTimeout> | undefined;
+  let stalled: ReturnType<typeof setTimeout> | undefined;
+  function heard(progress: boolean) {
+    clearTimeout(stalled);
+    stalled = setTimeout(() => controller.abort(), STALLED_AFTER_MS);
+    if (!progress) return;
+    clearTimeout(slow);
+    slow = setTimeout(() => onEvent({ type: "slow" }), SLOW_AFTER_MS);
+  }
+  heard(true);
+  try {
+    const response = await request(path, { ...init, signal: controller.signal });
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let partial = "";
+    let finished = false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const lines = (partial + value).split("\n");
+      partial = lines.pop()!;
+      for (const line of lines.filter(Boolean)) {
+        const event = JSON.parse(line) as StreamEvent;
+        if (event.type === "error") throw new Error("The server could not finish the answer.");
+        if (event.type === "done") finished = true;
+        heard(event.type !== "heartbeat");
+        onEvent(event);
+      }
+    }
+    if (!finished) throw new Error("The answer stopped before it finished.");
+  } finally {
+    clearTimeout(slow);
+    clearTimeout(stalled);
   }
 }

@@ -33,21 +33,48 @@ def to_message(role: str, text: str) -> HumanMessage | AIMessage:
     return HumanMessage(text) if role == "user" else AIMessage(text)
 
 
-async def stream_answer(
+async def stream_events(
     messages: list[BaseMessage], summary: str, context: SarjyContext, memory: str | None = None
-) -> AsyncIterator[str]:
-    """The answer's text as the model writes it. Without `memory`, the agent reads it itself."""
+) -> AsyncIterator[dict]:
+    """The run as events: the answer's text as the model writes it, and each tool's start and
+    end. Without `memory`, the agent reads it itself."""
     state = {"messages": messages, "summary": summary}
     if memory is not None:
         state["memory"] = memory
-    async for chunk, metadata in graph.astream(state, context=context, stream_mode="messages"):
-        # Only the model's own words, never tool results.
-        if (
-            metadata["langgraph_node"] == "model"
-            and isinstance(chunk, AIMessageChunk)
-            and chunk.text
-        ):
-            yield chunk.text
+    async for mode, payload in graph.astream(
+        state, context=context, stream_mode=["messages", "updates"]
+    ):
+        if mode == "messages":
+            chunk, metadata = payload
+            # Only the model's own words, never tool results.
+            if (
+                metadata["langgraph_node"] == "model"
+                and isinstance(chunk, AIMessageChunk)
+                and chunk.text
+            ):
+                yield {"type": "text", "text": chunk.text}
+            continue
+        for node, update in payload.items():
+            for message in (update or {}).get("messages", []):
+                if node == "model":
+                    for call in message.tool_calls:
+                        yield {"type": "tool_start", "name": call["name"]}
+                elif node == "tools":
+                    # A tool that still fails after its retries comes back as an error message.
+                    yield {
+                        "type": "tool_end",
+                        "name": message.name,
+                        "ok": message.status != "error",
+                    }
+
+
+async def stream_answer(
+    messages: list[BaseMessage], summary: str, context: SarjyContext, memory: str | None = None
+) -> AsyncIterator[str]:
+    """The answer's text as the model writes it."""
+    async for event in stream_events(messages, summary, context, memory):
+        if event["type"] == "text":
+            yield event["text"]
 
 
 async def generate_title(turns: Sequence[tuple[str, str]]) -> str:
