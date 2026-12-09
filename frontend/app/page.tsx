@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { LiveKitRoom, RoomAudioRenderer } from "@livekit/components-react";
 import { Room } from "livekit-client";
-import { AudioLines, CalendarDays, Menu, Mic, MoreHorizontal, Plus, Send, X } from "lucide-react";
+import { AudioLines, CalendarDays, Menu, Mic, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plus, Send, X } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { api, streamEvents, type Conversation, type Message } from "@/lib/api";
@@ -36,6 +36,8 @@ function dateGroup(iso: string) {
   return "Older";
 }
 
+const LAYOUT_KEY = "sarjy.layout";
+
 export default function Home() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversationsLoaded, setConversationsLoaded] = useState(false);
@@ -64,10 +66,28 @@ export default function Home() {
   const [calendarVersion, setCalendarVersion] = useState(0);
   // Hides the calendar on a wide screen; on a phone, shows it in place of the chat.
   const [calendarToggled, setCalendarToggled] = useState(false);
+  // Desktop layout choices, kept in the browser between visits.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [calendarWidth, setCalendarWidth] = useState<number | null>(null);
+  const [layoutRead, setLayoutRead] = useState(false);
   const openingRef = useRef<string | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const layout = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}");
+    setSidebarCollapsed(layout.sidebarCollapsed === true);
+    setCalendarToggled(layout.calendarHidden === true && window.matchMedia("(min-width: 761px)").matches);
+    setCalendarWidth(typeof layout.calendarWidth === "number" ? layout.calendarWidth : null);
+    setLayoutRead(true);
+  }, []);
+
+  useEffect(() => {
+    // On a phone the calendar toggle means "show the calendar", so only a desktop choice is kept.
+    if (!layoutRead || !window.matchMedia("(min-width: 761px)").matches) return;
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ sidebarCollapsed, calendarHidden: calendarToggled, calendarWidth }));
+  }, [layoutRead, sidebarCollapsed, calendarToggled, calendarWidth]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -299,9 +319,9 @@ export default function Home() {
     return () => observer.disconnect();
   }, [hasMessages]);
 
-  return <main className={`app-shell ${calendarToggled ? "calendar-toggled" : ""}`}>
+  return <main className={`app-shell ${calendarToggled ? "calendar-toggled" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
     <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
-      <div className="brand-row"><a className="brand" href="#"><SarjyAvatar size={30} /> sarjy<span className="brand-period">.</span></a><button className="icon-button mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={18} /></button></div>
+      <div className="brand-row"><a className="brand" href="#"><SarjyAvatar size={30} /> sarjy<span className="brand-period">.</span></a><button className="icon-button mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={18} /></button><button className="icon-button sidebar-collapse" onClick={() => setSidebarCollapsed(true)} aria-label="Hide conversations" title="Hide conversations"><PanelLeftClose size={18} /></button></div>
       <button className="new-chat" onClick={startNewConversation} disabled={voice !== null}><Plus size={17} /> New conversation</button>
       <div className="history-label">CONVERSATIONS</div>
       <div className="conversation-list">{!conversationsLoaded && <div role="status" aria-label="Loading conversations">{[0, 1, 2, 3].map((row) => <Skeleton key={row} className="skeleton-conversation" />)}</div>}{conversations.map((item, index) => <div key={item.id} className="conversation-group">
@@ -316,7 +336,7 @@ export default function Home() {
 
     <LiveKitRoom room={room} serverUrl={voice?.url} token={voice?.token} connect={voice !== null} audio onDisconnected={() => { if (voice) endCall(); }} style={{ display: "contents" }}>
       <section className="chat-panel">
-        <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={19} /></button><div className="topbar-title">{activeTitle}</div><button className="icon-button" onClick={() => setCalendarToggled((toggled) => !toggled)} aria-label="Show or hide the calendar"><CalendarDays size={18} /></button></header>
+        <header className="topbar"><div className="topbar-start"><button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={19} /></button>{sidebarCollapsed && <button className="icon-button sidebar-expand" onClick={() => setSidebarCollapsed(false)} aria-label="Show conversations" title="Show conversations"><PanelLeftOpen size={18} /></button>}<div className="topbar-title">{activeTitle}</div></div><button className="icon-button" onClick={() => setCalendarToggled((toggled) => !toggled)} aria-label="Show or hide the calendar" title="Show or hide the calendar"><CalendarDays size={18} /></button></header>
 
         <div className={`conversation-view ${hasMessages || loading ? "has-messages" : ""}`}>
           {loading ? <div className="messages-wrap" role="status" aria-label="Loading conversation"><Skeleton className="skeleton-user" /><Skeleton className="skeleton-assistant" /><Skeleton className="skeleton-user" /><Skeleton className="skeleton-assistant" /></div> : !hasMessages ? <div className="welcome" key={welcomeKey}>
@@ -343,7 +363,7 @@ export default function Home() {
       <RoomAudioRenderer />
       {voice && <CalendarUpdates onChange={() => setCalendarVersion((version) => version + 1)} />}
     </LiveKitRoom>
-    <CalendarPanel version={calendarVersion} onClose={() => setCalendarToggled(false)} />
+    <CalendarPanel version={calendarVersion} onClose={() => setCalendarToggled(false)} width={calendarWidth} onResize={setCalendarWidth} />
 
     {memoryOpen && <div className="memory-scrim" onClick={() => setMemoryOpen(false)}><div className="memory-panel" role="dialog" aria-label="What Sarjy remembers" onClick={(event) => event.stopPropagation()}>
       <div className="memory-header"><h2>What Sarjy remembers</h2><button className="icon-button" onClick={() => setMemoryOpen(false)} aria-label="Close"><X size={18} /></button></div>

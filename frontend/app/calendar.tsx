@@ -15,6 +15,10 @@ const views = [["timeGridDay", "Day"], ["timeGridWeek", "Week"], ["dayGridMonth"
 // How long a new or changed event glows after Sarjy touches it.
 const GLOW_MS = 2200;
 
+// The calendar's width limits when dragged, so the chat always keeps room.
+const MIN_WIDTH = 340;
+const MAX_SHARE = 0.6;
+
 function EventContent({ event, timeText }: EventContentArg) {
   return <div className="calendar-event" dir="auto"><span className="calendar-event-title">{event.title}</span>{timeText && <span className="calendar-event-time">{timeText}</span>}</div>;
 }
@@ -42,8 +46,21 @@ export function CalendarUpdates({ onChange }: { onChange: () => void }) {
  * The user's calendar. Only Sarjy changes it: `version` goes up after each change, and the panel
  * reloads and makes the new or changed events glow.
  */
-export function CalendarPanel({ version, onClose }: { version: number; onClose: () => void }) {
+export function CalendarPanel({ version, onClose, width, onResize }: { version: number; onClose: () => void; width: number | null; onResize: (width: number | null) => void }) {
   const calendarRef = useRef<FullCalendar>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // FullCalendar measures itself only on window resizes; this also catches the panel being dragged.
+  useEffect(() => {
+    const observer = new ResizeObserver(() => calendarRef.current?.getApi().updateSize());
+    observer.observe(bodyRef.current!);
+    return () => observer.disconnect();
+  }, []);
+
+  function resizeTo(next: number) {
+    onResize(Math.round(Math.min(Math.max(next, MIN_WIDTH), window.innerWidth * MAX_SHARE)));
+  }
   const [range, setRange] = useState<{ start: Date; end: Date } | null>(null);
   const [title, setTitle] = useState("");
   const [view, setView] = useState("dayGridMonth");
@@ -112,7 +129,22 @@ export function CalendarPanel({ version, onClose }: { version: number; onClose: 
   const calendar = () => calendarRef.current?.getApi();
   const loading = !range || loadedRange !== `${range.start.toISOString()}/${range.end.toISOString()}`;
 
-  return <aside className="calendar-panel" aria-label="Calendar">
+  return <aside ref={panelRef} className={`calendar-panel ${width ? "is-sized" : ""}`} style={width ? { "--calendar-width": `${width}px` } as React.CSSProperties : undefined} aria-label="Calendar">
+    <div
+      className="calendar-resizer"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the calendar"
+      title="Drag to resize. Double-click to reset."
+      tabIndex={0}
+      onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); }}
+      onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) resizeTo(panelRef.current!.getBoundingClientRect().right - event.clientX); }}
+      onDoubleClick={() => onResize(null)}
+      onKeyDown={(event) => {
+        const step = event.key === "ArrowLeft" ? 24 : event.key === "ArrowRight" ? -24 : 0;
+        if (step) resizeTo(panelRef.current!.getBoundingClientRect().width + step);
+      }}
+    />
     <header className="calendar-header">
       <div className="calendar-title">{title}</div>
       <div className="calendar-nav">
@@ -129,7 +161,7 @@ export function CalendarPanel({ version, onClose }: { version: number; onClose: 
         : <button className="google-sync" onClick={connectGoogle} disabled={googleBusy}>{googleBusy ? "Opening Google…" : "Connect Google Calendar"}</button>}
     </div>
     {!loading && !events.length && <p className="calendar-empty">Nothing here yet. Ask Sarjy to plan your week.</p>}
-    <div className={`calendar-body ${loading ? "is-loading" : ""}`} aria-busy={loading}>
+    <div ref={bodyRef} className={`calendar-body ${loading ? "is-loading" : ""}`} aria-busy={loading}>
       <FullCalendar
         ref={calendarRef}
         plugins={[timeGridPlugin, dayGridPlugin]}

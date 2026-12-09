@@ -84,3 +84,11 @@
 .status-line::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--green);animation:status-dot 1.2s ease-in-out infinite}
 @keyframes status-dot{50%{opacity:.25;transform:scale(.7)}}
 @media(prefers-reduced-motion:reduce){.status-line::before{animation:none;opacity:.6}}
+.topbar-start{display:flex;align-items:center;gap:8px;min-width:0}
+/* Desktop only: on a phone the calendar is a full-screen sheet. */
+@media(min-width:761px){.calendar-panel{position:relative;width:var(--calendar-width,40%)}.calendar-panel.is-sized{max-width:none}}
+.calendar-resizer{position:absolute;left:-5px;top:0;bottom:0;width:10px;cursor:col-resize;z-index:4;touch-action:none;outline:none}
+.calendar-resizer::after{content:"";position:absolute;left:4px;top:0;bottom:0;width:2px;background:transparent;transition:background .15s}
+.calendar-resizer:hover::after,.calendar-resizer:focus-visible::after,.calendar-resizer:active::after{background:var(--green)}
+@media(min-width:761px){.sidebar-collapsed .sidebar{display:none}}
+@media(max-width:760px){.sidebar-collapse,.sidebar-expand,.calendar-resizer{display:none}}
