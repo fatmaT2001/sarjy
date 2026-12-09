@@ -8,25 +8,38 @@ from collections.abc import AsyncIterator, Sequence
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelFallbackMiddleware, ToolRetryMiddleware
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage
+from sqlalchemy.exc import DBAPIError
 
 from sarjy.agent.context import SarjyContext
 from sarjy.agent.middleware import load_memory, monitor_tool, sarjy_prompt
-from sarjy.agent.models import chat_model, gemini, groq
-from sarjy.agent.tools import add_event, change_event, list_events, remove_event, update_memory
+from sarjy.agent.models import chat_model, gemini, groq, muse
+from sarjy.agent.tools import add_events, change_events, list_events, remove_events, update_memory
 
-graph = create_agent(
-    model=groq,
-    tools=[list_events, add_event, change_event, remove_event, update_memory],
-    context_schema=SarjyContext,
-    middleware=[
-        load_memory,
-        sarjy_prompt,
-        monitor_tool,
-        ToolRetryMiddleware(max_retries=3, backoff_factor=2.0, initial_delay=1.0),
-        ModelFallbackMiddleware(gemini),
-    ],
-)
+
+def build_graph(model: BaseChatModel, fallbacks: Sequence[BaseChatModel] = (groq, gemini)):
+    return create_agent(
+        model=model,
+        tools=[list_events, add_events, change_events, remove_events, update_memory],
+        context_schema=SarjyContext,
+        middleware=[
+            load_memory,
+            sarjy_prompt,
+            monitor_tool,
+            # Only failures a second try can fix. The model fixes its own bad input from the tool's answer.
+            ToolRetryMiddleware(
+                max_retries=3,
+                retry_on=(DBAPIError, OSError, TimeoutError),
+                backoff_factor=2.0,
+                initial_delay=1.0,
+            ),
+            *([ModelFallbackMiddleware(*fallbacks)] if fallbacks else []),
+        ],
+    )
+
+
+graph = build_graph(muse)
 
 
 def to_message(role: str, text: str) -> HumanMessage | AIMessage:

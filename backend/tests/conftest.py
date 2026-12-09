@@ -9,4 +9,5 @@ os.environ.update(
     LIVEKIT_API_SECRET="secret-that-is-long-enough-for-hs256",
     GEMINI_API_KEY="gemini",
     GROQ_API_KEY="groq",
+    OPENROUTER_API_KEY="openrouter",
 )

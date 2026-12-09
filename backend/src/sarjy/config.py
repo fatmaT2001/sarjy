@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     gemini_chat_model: str = "gemini-3.5-flash"
     groq_api_key: str
     groq_chat_model: str = "openai/gpt-oss-120b"
+    openrouter_api_key: str
+    openrouter_chat_model: str = "meta/muse-ember-1.1:free"
     # Through LiveKit Inference, so the LiveKit keys pay for them. Both handle Arabic and English.
     stt_model: str = "google/gemini-3.5-transcribe-live"
     tts_model: str = "cartesia/sonic-3"

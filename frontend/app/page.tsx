@@ -20,11 +20,11 @@ const DAY = 24 * 60 * 60 * 1000;
 const toolStatus: Record<string, string> = {
   update_memory: "Remembering that…",
   list_events: "Checking your calendar…",
-  add_event: "Adding it to your calendar…",
-  change_event: "Updating your calendar…",
-  remove_event: "Taking it off your calendar…",
+  add_events: "Adding it to your calendar…",
+  change_events: "Updating your calendar…",
+  remove_events: "Taking it off your calendar…",
 };
-const calendarTools = new Set(["add_event", "change_event", "remove_event"]);
+const calendarTools = new Set(["add_events", "change_events", "remove_events"]);
 
 function dateGroup(iso: string) {
   const startOfToday = new Date().setHours(0, 0, 0, 0);

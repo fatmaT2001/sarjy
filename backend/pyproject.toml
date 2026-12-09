@@ -16,6 +16,7 @@ dependencies = [
     "langchain-groq>=1.0",
     "langchain>=1.2",
     "tzdata>=2026.6",
+    "langchain-openai>=1.8.8",
 ]
 
 [project.optional-dependencies]

@@ -45,7 +45,6 @@ message_repository = MessageRepository()
 profile_repository = ProfileRepository()
 
 ARABIC = re.compile(r"[؀-ۿ]")
-GREETING = "Hi, I'm Sarjy. How can I help?"
 
 
 class SarjyAgent(Agent):
@@ -163,7 +162,6 @@ async def sarjy_voice(ctx: JobContext) -> None:
         room_options=room_io.RoomOptions(delete_room_on_close=True),
     )
     await ctx.connect()
-    session.say(GREETING, add_to_chat_ctx=False)
 
 
 if __name__ == "__main__":

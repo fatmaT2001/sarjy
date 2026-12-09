@@ -27,7 +27,7 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | Where conversation context lives | ✅ LiveKit's pattern for LangChain agents, no checkpointer: the graph gets the conversation's summary plus the messages after it, from `messages` for typed chat and from LiveKit's chat context during a call. Only user and assistant text is saved; tool calls stay inside each run. Past 20 messages after the summary, all but the last 10 fold into `conversations.summary` (after a typed reply and at the end of a call) |
 | Product | ✅ A bilingual planning friend with its own calendar beside the chat (Day, Week, Month), changed only through Sarjy. See `docs/PLANNER_PRD.md` |
 | External API | 🟡 Google Calendar, opt-in, one way (Sarjy to Google); Sarjy offers it once per conversation, then every change syncs |
-| Chat model | ✅ Groq `openai/gpt-oss-120b` at low reasoning, fallback `gemini-3.5-flash` with a 15 s timeout |
+| Chat model | ✅ Meta `muse-ember-1.1:free` through OpenRouter: 15 of 15 eval messages passed, 5 to 9 s a message. Fallbacks: Groq `openai/gpt-oss-120b` at low reasoning, then `gemini-3.5-flash` with a 15 s timeout. The free price is a launch offer, likely until 2026-12-15 |
 | Deep dive | 🟡 bilingual Arabic and English voice, planned separately |
 
 ## Technical setup
@@ -51,9 +51,10 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | 15 | Deploy the agent worker to LiveKit Cloud (`lk agent create` from `backend/`) with its secrets | Claude gives the command, you run it | ⬜ |
 | 16 | Supabase: run migration `006_agent_history_and_summary.sql` in the SQL editor | You | ✅ |
 | 17 | Vercel: add `GROQ_API_KEY` | You | ✅ |
-| 18 | Supabase: run migration `007_text_only_messages.sql`, before pushing the new backend | You | ⬜ |
-| 19 | Supabase: run migration `008_calendar.sql` (events table, `profiles.timezone`), before pushing the calendar backend | You | ⬜ |
-| 20 | Supabase: run migration `009_google_connections.sql` | You | ⬜ |
+| 18 | Supabase: run migration `007_text_only_messages.sql`, before pushing the new backend | You | ✅ |
+| 19 | Supabase: run migration `008_calendar.sql` (events table, `profiles.timezone`), before pushing the calendar backend | You | ✅ |
+| 20 | Supabase: run migration `009_google_connections.sql` | You | ✅ |
+| 21 | Add `OPENROUTER_API_KEY` to Vercel and to the LiveKit agent's secrets, before pushing the Muse Ember backend | You | ⬜ |
 
 ### Vercel environment variables
 
@@ -67,7 +68,7 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | `SUPABASE_ANON_KEY` | from `backend/.env` |
 | `FRONTEND_URL` | the Vercel URL |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | from `backend/.env` |
-| `GEMINI_API_KEY`, `GROQ_API_KEY` | from `backend/.env` |
+| `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | from `backend/.env` |
 
 ## Build status
 
@@ -82,7 +83,7 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | API: voice token (room per call, agent dispatch) | ✅ | 🟡 written, not run | ⬜ | ✅ | ✅ room connects |
 | API: conversation title generation | ✅ | ⬜ | ⬜ | ✅ | ✅ |
 | Database connection for Vercel (transaction pooler) | ✅ | — | ✅ | ✅ | ✅ |
-| Agent: `create_agent`, Gemini Flash with Groq fallback, prompt, memory tool, tool retry | ✅ | ✅ prompt | ⬜ | ⬜ | ⬜ |
+| Agent: `create_agent`, Muse Ember with Groq and Gemini fallbacks, prompt, memory tool, tool retry | ✅ | ✅ prompt | ⬜ | ⬜ | ⬜ |
 | Conversation context: summary plus recent messages, running summary | ✅ | ⬜ | ⬜ | ⬜ | ⬜ |
 | Voice worker: LiveKit LangChain adapter, Google speech-to-text, turn detection, Cartesia voice | ✅ | — | 🟡 first version answered by voice | ⬜ | ⬜ |
 | Voice worker: save every message as LiveKit commits it | ✅ | — | ⬜ | ⬜ | ⬜ |
