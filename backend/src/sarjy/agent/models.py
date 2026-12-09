@@ -7,8 +7,13 @@ from sarjy.config import settings
 groq = ChatGroq(
     model=settings.groq_chat_model, api_key=settings.groq_api_key, reasoning_effort="low"
 )
+# Gemini can stall for over a minute, so it gives up quickly instead of holding the reply.
 gemini = ChatGoogleGenerativeAI(
-    model=settings.gemini_chat_model, api_key=settings.gemini_api_key, reasoning_effort="minimal"
+    model=settings.gemini_chat_model,
+    api_key=settings.gemini_api_key,
+    reasoning_effort="minimal",
+    timeout=15,
+    max_retries=1,
 )
 
 # For single calls outside the agent loop: titles and summaries.
