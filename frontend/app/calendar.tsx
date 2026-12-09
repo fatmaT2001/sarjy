@@ -8,6 +8,7 @@ import type { EventContentArg } from "@fullcalendar/core";
 import { useDataChannel } from "@livekit/components-react";
 import { Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { api, type CalendarEvent } from "@/lib/api";
+import { Skeleton } from "./skeleton";
 
 const views = [["timeGridDay", "Day"], ["timeGridWeek", "Week"], ["dayGridMonth", "Month"]] as const;
 
@@ -45,9 +46,10 @@ export function CalendarPanel({ version, onClose }: { version: number; onClose: 
   const calendarRef = useRef<FullCalendar>(null);
   const [range, setRange] = useState<{ start: Date; end: Date } | null>(null);
   const [title, setTitle] = useState("");
-  const [view, setView] = useState("timeGridWeek");
+  const [view, setView] = useState("dayGridMonth");
   const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  // The range the shown events belong to; until it matches the visible range, placeholders show.
+  const [loadedRange, setLoadedRange] = useState("");
   const [glowing, setGlowing] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
   const shownVersion = useRef(version);
@@ -56,7 +58,7 @@ export function CalendarPanel({ version, onClose }: { version: number; onClose: 
   const [googleBusy, setGoogleBusy] = useState(false);
 
   useEffect(() => {
-    api<{ connected: boolean }>("/api/google").then(({ connected }) => setGoogle(connected)).catch(() => {});
+    api<{ connected: boolean }>("/api/google").then(({ connected }) => setGoogle(connected)).catch(() => setGoogle(false));
   }, []);
 
   async function connectGoogle() {
@@ -83,6 +85,7 @@ export function CalendarPanel({ version, onClose }: { version: number; onClose: 
   useEffect(() => {
     if (!range) return;
     let current = true;
+    const key = `${range.start.toISOString()}/${range.end.toISOString()}`;
     const query = new URLSearchParams({ start: range.start.toISOString(), end: range.end.toISOString() });
     api<CalendarEvent[]>(`/api/events?${query}`).then((items) => {
       if (!current) return;
@@ -95,8 +98,8 @@ export function CalendarPanel({ version, onClose }: { version: number; onClose: 
       shownVersion.current = version;
       shownEvents.current = items;
       setEvents(items);
-      setLoaded(true);
-    }).catch(() => {});
+      setLoadedRange(key);
+    }).catch(() => { if (current) setLoadedRange(key); });
     return () => { current = false; };
   }, [range, version]);
 
@@ -107,6 +110,7 @@ export function CalendarPanel({ version, onClose }: { version: number; onClose: 
   }, [glowing]);
 
   const calendar = () => calendarRef.current?.getApi();
+  const loading = !range || loadedRange !== `${range.start.toISOString()}/${range.end.toISOString()}`;
 
   return <aside className="calendar-panel" aria-label="Calendar">
     <header className="calendar-header">
@@ -119,17 +123,17 @@ export function CalendarPanel({ version, onClose }: { version: number; onClose: 
       <div className="calendar-views" role="tablist">{views.map(([name, label]) => <button key={name} role="tab" aria-selected={view === name} onClick={() => calendar()?.changeView(name)}>{label}</button>)}</div>
       <button className="icon-button calendar-close" onClick={onClose} aria-label="Back to chat"><X size={18} /></button>
     </header>
-    {google !== null && <div className="google-bar">
-      {google
+    <div className="google-bar">
+      {google === null ? <Skeleton className="skeleton-pill" /> : google
         ? <button className="google-sync is-connected" onClick={disconnectGoogle} disabled={googleBusy} title="Disconnect Google Calendar"><Check size={13} /> Synced with Google Calendar</button>
         : <button className="google-sync" onClick={connectGoogle} disabled={googleBusy}>{googleBusy ? "Opening Google…" : "Connect Google Calendar"}</button>}
-    </div>}
-    {loaded && !events.length && <p className="calendar-empty">Nothing here yet. Ask Sarjy to plan your week.</p>}
-    <div className="calendar-body">
+    </div>
+    {!loading && !events.length && <p className="calendar-empty">Nothing here yet. Ask Sarjy to plan your week.</p>}
+    <div className={`calendar-body ${loading ? "is-loading" : ""}`} aria-busy={loading}>
       <FullCalendar
         ref={calendarRef}
         plugins={[timeGridPlugin, dayGridPlugin]}
-        initialView="timeGridWeek"
+        initialView="dayGridMonth"
         headerToolbar={false}
         height="100%"
         nowIndicator

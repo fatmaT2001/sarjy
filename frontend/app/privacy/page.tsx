@@ -12,7 +12,7 @@ export default function PrivacyPage() {
 
     <h2>What Sarjy stores</h2>
     <ul>
-      <li>Your account: your email address and name if you sign in with email or Google, or nothing personal if you use guest mode.</li>
+      <li>Your account: your email address, and your name if you sign in with Google.</li>
       <li>Your conversations: the text of your messages and Sarjy&apos;s replies, and short summaries of long conversations.</li>
       <li>Your calendar: the events Sarjy adds for you, and your timezone.</li>
       <li>Your memory: the facts you ask Sarjy to remember, which you can read and clear from your account menu.</li>

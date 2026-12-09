@@ -11,6 +11,7 @@ import { messageTime } from "@/lib/time";
 import { signOut } from "./auth/actions";
 import { CalendarPanel, CalendarUpdates } from "./calendar";
 import { SarjyAvatar } from "./sarjy-avatar";
+import { Skeleton } from "./skeleton";
 import { SubmitButton } from "./submit-button";
 import { LiveTranscript, VoiceControls, type TypedLine, type VoiceConnection } from "./voice";
 
@@ -37,6 +38,7 @@ function dateGroup(iso: string) {
 
 export default function Home() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationsLoaded, setConversationsLoaded] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
@@ -46,10 +48,13 @@ export default function Home() {
   const [room] = useState(() => new Room());
   const [error, setError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
+  // undefined while the session loads, null when there is none.
+  const [user, setUser] = useState<User | null | undefined>(undefined);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [conversationMenuId, setConversationMenuId] = useState<string | null>(null);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  // null while it loads.
   const [memory, setMemory] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -67,13 +72,13 @@ export default function Home() {
   useEffect(() => {
     const supabase = createClient();
     supabase.auth.getUser().then(({ data, error }) => {
-      if (!error) setUser(data.user);
+      setUser(error ? null : data.user);
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
       setAvatarFailed(false);
     });
-    api<Conversation[]>("/api/conversations").then(setConversations).catch(() => setError("Could not load your conversations."));
+    api<Conversation[]>("/api/conversations").then(setConversations).catch(() => setError("Could not load your conversations.")).finally(() => setConversationsLoaded(true));
     // Sarjy reads and writes times in this timezone.
     api("/api/profile/timezone", { method: "PUT", body: JSON.stringify({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }).catch(() => {});
     // Google sends the user back here after connecting the calendar.
@@ -190,25 +195,36 @@ export default function Home() {
       let streaming = true;
       let typed = () => {};
       const allTyped = new Promise<void>((resolve) => (typed = resolve));
+      // What Sarjy is waiting on, or null while it writes. It shows only once the typing has caught up.
+      let waitingOn: string | null = "Thinking…";
+      let shownStatus: string | null = "Thinking…";
+      const showStatus = (next: string | null) => {
+        if (next !== shownStatus) setStatus((shownStatus = next));
+      };
       // Text arrives in bursts, so it is typed out at a steady pace, faster when far behind.
       typing = setInterval(() => {
         if (shown < answer.length) {
           shown = Math.min(answer.length, shown + Math.max(2, Math.ceil((answer.length - shown) / 25)));
           const reply: Message = { id: "reply", role: "assistant", content: answer.slice(0, shown), created_at: new Date().toISOString(), key: replyKey };
           setMessages((items) => [...items.filter((item) => item.id !== "reply"), reply]);
-        } else if (!streaming) typed();
+          showStatus(null);
+        } else {
+          showStatus(waitingOn);
+          if (!streaming) typed();
+        }
       }, 30);
       await streamEvents(`/api/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ content: text }) }, (event) => {
         if (event.type === "text") {
           answer += event.text;
-          setStatus(null);
-        } else if (event.type === "tool_start") setStatus(toolStatus[event.name] ?? "Working on it…");
+          waitingOn = null;
+        } else if (event.type === "tool_start") waitingOn = toolStatus[event.name] ?? "Working on it…";
         // After a tool the model reads its result and goes on.
         else if (event.type === "tool_end") {
-          setStatus("Thinking…");
+          waitingOn = "Thinking…";
           if (event.ok && calendarTools.has(event.name)) setCalendarVersion((version) => version + 1);
         }
-        else if (event.type === "slow") setStatus("This is taking longer than usual…");
+        // Only a visible wait is slow; once the answer is written, the rest is saving it.
+        else if (event.type === "slow" && waitingOn) waitingOn = "This is taking longer than usual…";
       });
       streaming = false;
       await allTyped;
@@ -253,10 +269,15 @@ export default function Home() {
   }
 
   async function openMemory() {
-    await whileBusy("memory", async () => {
+    setMemory(null);
+    setMemoryOpen(true);
+    setAccountMenuOpen(false);
+    try {
       setMemory((await api<{ long_term_memory: string }>("/api/memory")).long_term_memory);
-      setAccountMenuOpen(false);
-    });
+    } catch {
+      setMemoryOpen(false);
+      setError("Couldn’t load what Sarjy remembers. Please try again.");
+    }
   }
 
   async function clearMemory() {
@@ -283,14 +304,14 @@ export default function Home() {
       <div className="brand-row"><a className="brand" href="#"><SarjyAvatar size={30} /> sarjy<span className="brand-period">.</span></a><button className="icon-button mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={18} /></button></div>
       <button className="new-chat" onClick={startNewConversation} disabled={voice !== null}><Plus size={17} /> New conversation</button>
       <div className="history-label">CONVERSATIONS</div>
-      <div className="conversation-list">{conversations.map((item, index) => <div key={item.id} className="conversation-group">
+      <div className="conversation-list">{!conversationsLoaded && <div role="status" aria-label="Loading conversations">{[0, 1, 2, 3].map((row) => <Skeleton key={row} className="skeleton-conversation" />)}</div>}{conversations.map((item, index) => <div key={item.id} className="conversation-group">
         {(index === 0 || dateGroup(conversations[index - 1].updated_at) !== dateGroup(item.updated_at)) && <div className="history-date">{dateGroup(item.updated_at)}</div>}
         <div className="conversation-menu-wrap">
           <button className={`conversation-item ${activeId === item.id ? "conversation-active" : ""}`} aria-busy={busy === `delete:${item.id}`} onClick={() => openConversation(item.id)}><span className="conversation-title">{item.title}</span><MoreHorizontal size={16} className="conversation-more" onClick={(event) => { event.stopPropagation(); setConversationMenuId(conversationMenuId === item.id ? null : item.id); }} /></button>
           {conversationMenuId === item.id && <div className="account-menu conversation-menu" role="menu"><button type="button" role="menuitem" onClick={() => deleteConversation(item.id)}>Delete</button></div>}
         </div>
       </div>)}</div>
-      <div className="sidebar-bottom"><div className="profile-button"><span className="profile-avatar">{avatarUrl && !avatarFailed ? <img src={avatarUrl} alt="" onError={() => setAvatarFailed(true)} /> : initials}</span><span className="profile-copy"><b>{displayName}</b><small>{user?.is_anonymous ? "Guest session" : user?.email ?? "Account"}</small></span><div className="account-menu-wrap" ref={accountMenuRef}><button className="account-menu-trigger" type="button" aria-label="Account options" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}><MoreHorizontal size={19} /></button>{accountMenuOpen && <div className="account-menu" role="menu"><button type="button" role="menuitem" aria-busy={busy === "memory"} onClick={openMemory}>What Sarjy remembers</button><form action={signOut}><SubmitButton role="menuitem">Sign out</SubmitButton></form></div>}</div></div></div>
+      <div className="sidebar-bottom"><div className="profile-button"><span className="profile-avatar">{user === undefined ? null : avatarUrl && !avatarFailed ? <img src={avatarUrl} alt="" onError={() => setAvatarFailed(true)} /> : initials}</span><span className="profile-copy">{user === undefined ? <><Skeleton className="skeleton-name" /><Skeleton className="skeleton-email" /></> : <><b>{displayName}</b><small>{user?.is_anonymous ? "Guest session" : user?.email ?? "Account"}</small></>}</span><div className="account-menu-wrap" ref={accountMenuRef}><button className="account-menu-trigger" type="button" aria-label="Account options" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}><MoreHorizontal size={19} /></button>{accountMenuOpen && <div className="account-menu" role="menu"><button type="button" role="menuitem" onClick={openMemory}>What Sarjy remembers</button><form action={signOut}><SubmitButton role="menuitem">Sign out</SubmitButton></form></div>}</div></div></div>
     </aside>
 
     <LiveKitRoom room={room} serverUrl={voice?.url} token={voice?.token} connect={voice !== null} audio onDisconnected={() => { if (voice) endCall(); }} style={{ display: "contents" }}>
@@ -298,7 +319,7 @@ export default function Home() {
         <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={19} /></button><div className="topbar-title">{activeTitle}</div><button className="icon-button" onClick={() => setCalendarToggled((toggled) => !toggled)} aria-label="Show or hide the calendar"><CalendarDays size={18} /></button></header>
 
         <div className={`conversation-view ${hasMessages || loading ? "has-messages" : ""}`}>
-          {loading ? <div className="messages-wrap" role="status" aria-label="Loading conversation"><div className="skeleton skeleton-user" /><div className="skeleton skeleton-assistant" /><div className="skeleton skeleton-user" /><div className="skeleton skeleton-assistant" /></div> : !hasMessages ? <div className="welcome" key={welcomeKey}>
+          {loading ? <div className="messages-wrap" role="status" aria-label="Loading conversation"><Skeleton className="skeleton-user" /><Skeleton className="skeleton-assistant" /><Skeleton className="skeleton-user" /><Skeleton className="skeleton-assistant" /></div> : !hasMessages ? <div className="welcome" key={welcomeKey}>
             <div className="welcome-avatar"><SarjyAvatar size={88} /></div>
             <div className="eyebrow"><span className="eyebrow-line" /> PLAN WITH SARJY <span className="eyebrow-line" /></div>
             <h1>Where would you<br />like to <em>begin?</em></h1>
@@ -324,9 +345,9 @@ export default function Home() {
     </LiveKitRoom>
     <CalendarPanel version={calendarVersion} onClose={() => setCalendarToggled(false)} />
 
-    {memory !== null && <div className="memory-scrim" onClick={() => setMemory(null)}><div className="memory-panel" role="dialog" aria-label="What Sarjy remembers" onClick={(event) => event.stopPropagation()}>
-      <div className="memory-header"><h2>What Sarjy remembers</h2><button className="icon-button" onClick={() => setMemory(null)} aria-label="Close"><X size={18} /></button></div>
-      <p className="memory-text">{memory || "Nothing yet. Tell Sarjy something about yourself and it will remember it next time."}</p>
+    {memoryOpen && <div className="memory-scrim" onClick={() => setMemoryOpen(false)}><div className="memory-panel" role="dialog" aria-label="What Sarjy remembers" onClick={(event) => event.stopPropagation()}>
+      <div className="memory-header"><h2>What Sarjy remembers</h2><button className="icon-button" onClick={() => setMemoryOpen(false)} aria-label="Close"><X size={18} /></button></div>
+      {memory === null ? <div className="memory-text" role="status" aria-label="Loading"><Skeleton className="skeleton-line" /><Skeleton className="skeleton-line" /><Skeleton className="skeleton-line skeleton-line-short" /></div> : <p className="memory-text">{memory || "Nothing yet. Tell Sarjy something about yourself and it will remember it next time."}</p>}
       <button className="memory-clear" aria-busy={busy === "clear-memory"} onClick={clearMemory} disabled={!memory}>Clear memory</button>
     </div></div>}
     {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" />}

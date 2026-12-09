@@ -30,8 +30,8 @@
 .new-chat,.conversation-item{transition:background .15s,transform .1s}.new-chat:hover{background:#e2e5d8}.new-chat:active,.conversation-item:active{transform:scale(.98)}
 .welcome{animation:rise .35s ease-out}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}}
-.skeleton{height:44px;margin:21px 0;border-radius:15px;background:linear-gradient(90deg,#eef0e8 25%,#f7f8f2 50%,#eef0e8 75%);background-size:200% 100%;animation:shimmer 1.4s ease-in-out infinite}
-.skeleton-user{width:34%;margin-left:auto;border-radius:15px 15px 3px 15px}
+.skeleton{display:block;border-radius:6px;background:linear-gradient(90deg,#eef0e8 25%,#f7f8f2 50%,#eef0e8 75%);background-size:200% 100%;animation:shimmer 1.4s ease-in-out infinite}
+.skeleton-user,.skeleton-assistant{height:44px;margin:21px 0;border-radius:15px}.skeleton-user{width:34%;margin-left:auto;border-radius:15px 15px 3px 15px}
 .skeleton-assistant{width:62%;height:66px;margin-left:42px}
 @keyframes shimmer{to{background-position:-200% 0}}
 @media(prefers-reduced-motion:reduce){.welcome,.skeleton{animation:none}}
@@ -70,3 +70,17 @@
 .message-text{white-space:pre-line}
 .google-bar{display:flex;justify-content:flex-end;padding:8px 16px 0}.google-sync{height:28px;display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:7px;background:#fff;padding:0 10px;font-size:11px;color:#5b6357;cursor:pointer}.google-sync.is-connected{border-color:transparent;background:var(--cream);color:var(--green-dark)}.google-sync:disabled{opacity:.6;cursor:default}.event-synced{display:flex;align-items:center;gap:5px;color:var(--green-dark);font-size:11px;margin:10px 0 0}
 .privacy-page{max-width:680px;margin:0 auto;padding:40px 24px 64px;color:#4e554d;font-size:14px;line-height:1.7}.privacy-page h1{font:400 40px/1.1 var(--serif);color:var(--ink);margin:36px 0 4px}.privacy-page h2{font:400 24px/1.2 var(--serif);color:var(--ink);margin:32px 0 8px}.privacy-updated{color:#a0a195;font-size:12px;margin:0 0 20px}.privacy-page a{color:var(--green-dark)}.privacy-page .brand{text-decoration:none}
+.skeleton-conversation{height:14px;margin:13px 10px 21px}.skeleton-conversation:nth-child(odd){width:72%}.skeleton-conversation:nth-child(even){width:54%}
+.skeleton-name{height:11px;width:90px;margin-bottom:6px}.skeleton-email{height:9px;width:130px}
+.skeleton-line{height:12px;margin:5px 0 9px}.skeleton-line-short{width:60%}
+.skeleton-pill{height:28px;width:170px;border-radius:7px}
+/* While a range loads, some days show a shimmering bar where events would be. */
+.calendar-body.is-loading .fc-daygrid-day:nth-child(3n+2) .fc-daygrid-day-frame::after,.calendar-body.is-loading .fc-daygrid-day:nth-child(5n+4) .fc-daygrid-day-frame::after,.calendar-body.is-loading .fc-timegrid-col:not(.fc-timegrid-axis):nth-child(even) .fc-timegrid-col-frame::after{content:"";position:absolute;left:4px;right:4px;top:30px;height:18px;border-radius:6px;background:linear-gradient(90deg,#eef0e8 25%,#f7f8f2 50%,#eef0e8 75%);background-size:200% 100%;animation:shimmer 1.4s ease-in-out infinite}
+.calendar-body.is-loading .fc-timegrid-col-frame::after{top:38%;height:44px}
+.calendar-body.is-loading .fc-daygrid-day-frame{position:relative}
+@media(prefers-reduced-motion:reduce){.calendar-body.is-loading .fc-daygrid-day-frame::after,.calendar-body.is-loading .fc-timegrid-col-frame::after{animation:none}}
+/* A pill with a pulsing dot, so a status never reads as part of the reply. */
+.status-line{display:inline-flex;align-items:center;gap:7px;margin:8px 0 0;padding:4px 11px 4px 9px;border-radius:999px;background:var(--cream);color:#7d8277;-webkit-background-clip:border-box;background-clip:border-box;animation:none;font-size:11.5px;font-style:italic}
+.status-line::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--green);animation:status-dot 1.2s ease-in-out infinite}
+@keyframes status-dot{50%{opacity:.25;transform:scale(.7)}}
+@media(prefers-reduced-motion:reduce){.status-line::before{animation:none;opacity:.6}}
