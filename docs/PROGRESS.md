@@ -25,9 +25,10 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | Speech-to-text | ✅ Google `gemini-3.5-transcribe-live` through LiveKit Inference, Arabic and English. Groq Whisper guessed the wrong language on short Arabic clips and gave no language for the turn detector |
 | Text-to-speech | 🟡 Cartesia `sonic-3` through LiveKit Inference (speaks Arabic and English; ElevenLabs is not offered there); move to Cartesia's own key when the LiveKit credit runs out |
 | Where conversation context lives | ✅ LiveKit's pattern for LangChain agents, no checkpointer: the graph gets the conversation's summary plus the messages after it, from `messages` for typed chat and from LiveKit's chat context during a call. Only user and assistant text is saved; tool calls stay inside each run. Past 20 messages after the summary, all but the last 10 fold into `conversations.summary` (after a typed reply and at the end of a call) |
-| External API | ⬜ |
-| Chat model | ✅ `gemini-3.5-flash` (2.5 is closed to new accounts); fallback on Groq (`openai/gpt-oss-120b`); thinking set to minimum for speed |
-| Deep dive | ⬜ leaning toward multistep workflows |
+| Product | ✅ A bilingual planning friend with its own calendar beside the chat (Day, Week, Month), changed only through Sarjy. See `docs/PLANNER_PRD.md` |
+| External API | 🟡 Google Calendar, opt-in, one way (Sarjy to Google); Sarjy offers it once per conversation, then every change syncs |
+| Chat model | ✅ Groq `openai/gpt-oss-120b` at low reasoning, fallback `gemini-3.5-flash` with a 15 s timeout |
+| Deep dive | 🟡 bilingual Arabic and English voice, planned separately |
 
 ## Technical setup
 
@@ -51,6 +52,8 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | 16 | Supabase: run migration `006_agent_history_and_summary.sql` in the SQL editor | You | ✅ |
 | 17 | Vercel: add `GROQ_API_KEY` | You | ✅ |
 | 18 | Supabase: run migration `007_text_only_messages.sql`, before pushing the new backend | You | ⬜ |
+| 19 | Supabase: run migration `008_calendar.sql` (events table, `profiles.timezone`), before pushing the calendar backend | You | ⬜ |
+| 20 | Supabase: run migration `009_google_connections.sql` | You | ⬜ |
 
 ### Vercel environment variables
 
@@ -93,7 +96,12 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | Frontend: 3D compass avatar that follows the cursor | ✅ | — | 🟡 | ⬜ | ⬜ |
 | Frontend: buttons dim while their request runs, loading placeholders when opening a chat | ✅ | — | ⬜ | ⬜ | ⬜ |
 | Frontend production build | ✅ | — | ✅ | ✅ | ✅ |
-| External API tool | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
+| Calendar: events table, `GET /api/events`, `PUT /api/profile/timezone` | ✅ | — | ⬜ | ⬜ | ⬜ |
+| Agent: calendar tools (list, add, change, remove) in the user's local time | ✅ | ✅ time conversion | ⬜ | ⬜ | ⬜ |
+| Agent: planning-friend prompt (rules, steps, examples, Remember, voice last) | ✅ | ✅ | ⬜ | ⬜ | ⬜ |
+| Frontend: calendar panel (FullCalendar), glow on change, event details, mobile switch | ✅ | — | ⬜ | ⬜ | ⬜ |
+| Live calendar refresh: tool events (typed), room data message (voice) | ✅ | — | ⬜ | ⬜ | ⬜ |
+| External API: Google Calendar sync | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
 
 ## What the task asks for
 

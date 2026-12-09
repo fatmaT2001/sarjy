@@ -13,11 +13,11 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, Huma
 from sarjy.agent.context import SarjyContext
 from sarjy.agent.middleware import load_memory, monitor_tool, sarjy_prompt
 from sarjy.agent.models import chat_model, gemini, groq
-from sarjy.agent.tools import update_memory
+from sarjy.agent.tools import add_event, change_event, list_events, remove_event, update_memory
 
 graph = create_agent(
     model=groq,
-    tools=[update_memory],
+    tools=[list_events, add_event, change_event, remove_event, update_memory],
     context_schema=SarjyContext,
     middleware=[
         load_memory,

@@ -18,3 +18,9 @@ class ProfileRepository:
         await session.commit()
         await session.refresh(user)
         return user
+
+    async def update_timezone(self, session: AsyncSession, user_id: UUID, timezone: str) -> None:
+        user = await session.get(User, user_id)
+        if user is not None and user.timezone != timezone:
+            user.timezone = timezone
+            await session.commit()

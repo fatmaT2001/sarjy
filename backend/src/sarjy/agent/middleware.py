@@ -39,6 +39,7 @@ def sarjy_prompt(request: ModelRequest) -> str:
         request.state.get("memory", ""),
         request.state.get("summary", ""),
         request.runtime.context.channel,
+        request.runtime.context.timezone,
     )
 
 

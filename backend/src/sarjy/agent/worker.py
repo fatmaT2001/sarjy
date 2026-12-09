@@ -36,11 +36,13 @@ from sarjy.agent.summary import summarize_old_messages
 from sarjy.config import settings
 from sarjy.data.repositories.conversations import ConversationRepository
 from sarjy.data.repositories.messages import MessageRepository
+from sarjy.data.repositories.profiles import ProfileRepository
 from sarjy.data.session import SessionFactory
 from sarjy.voice import AGENT_NAME
 
 conversation_repository = ConversationRepository()
 message_repository = MessageRepository()
+profile_repository = ProfileRepository()
 
 ARABIC = re.compile(r"[؀-ۿ]")
 GREETING = "Hi, I'm Sarjy. How can I help?"
@@ -91,6 +93,7 @@ async def sarjy_voice(ctx: JobContext) -> None:
         rows = await message_repository.list_after(
             db, conversation_id, conversation.summarized_until
         )
+        profile = await profile_repository.get_by_id(db, user_id)
     chat_ctx = ChatContext.empty()
     for row in rows:
         chat_ctx.add_message(role=row.role, content=row.content)
@@ -134,6 +137,10 @@ async def sarjy_voice(ctx: JobContext) -> None:
             saves.add(task)
             task.add_done_callback(saves.discard)
 
+    async def calendar_changed() -> None:
+        # The page reloads its calendar when this arrives.
+        await ctx.room.local_participant.publish_data(b"changed", topic="calendar")
+
     async def finish(_reason: str) -> None:
         await asyncio.gather(*saves, return_exceptions=True)
         await summarize_old_messages(conversation_id)
@@ -142,7 +149,13 @@ async def sarjy_voice(ctx: JobContext) -> None:
 
     await session.start(
         agent=SarjyAgent(
-            SarjyContext(str(user_id), str(conversation_id), channel="voice"),
+            SarjyContext(
+                str(user_id),
+                str(conversation_id),
+                channel="voice",
+                timezone=profile.timezone if profile else "UTC",
+                on_calendar_change=calendar_changed,
+            ),
             conversation.summary,
             chat_ctx,
         ),

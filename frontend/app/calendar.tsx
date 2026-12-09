@@ -1,0 +1,121 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import FullCalendar from "@fullcalendar/react";
+import dayGridPlugin from "@fullcalendar/daygrid";
+import timeGridPlugin from "@fullcalendar/timegrid";
+import type { EventContentArg } from "@fullcalendar/core";
+import { useDataChannel } from "@livekit/components-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { api, type CalendarEvent } from "@/lib/api";
+
+const views = [["timeGridDay", "Day"], ["timeGridWeek", "Week"], ["dayGridMonth", "Month"]] as const;
+
+// How long a new or changed event glows after Sarjy touches it.
+const GLOW_MS = 2200;
+
+function EventContent({ event, timeText }: EventContentArg) {
+  return <div className="calendar-event" dir="auto"><span className="calendar-event-title">{event.title}</span>{timeText && <span className="calendar-event-time">{timeText}</span>}</div>;
+}
+
+function when(event: CalendarEvent) {
+  const start = new Date(event.start);
+  const end = new Date(event.end);
+  const day = (date: Date) => date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const time = (date: Date) => date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (event.all_day) {
+    // An all-day event ends at midnight after its last day.
+    const lastDay = new Date(end.getTime() - 1);
+    return lastDay.toDateString() === start.toDateString() ? `${day(start)}, all day` : `${day(start)} to ${day(lastDay)}`;
+  }
+  return start.toDateString() === end.toDateString() ? `${day(start)}, ${time(start)} to ${time(end)}` : `${day(start)}, ${time(start)} to ${day(end)}, ${time(end)}`;
+}
+
+/** Reloads the calendar each time the voice worker says Sarjy changed it. Renders nothing. */
+export function CalendarUpdates({ onChange }: { onChange: () => void }) {
+  useDataChannel("calendar", onChange);
+  return null;
+}
+
+/**
+ * The user's calendar. Only Sarjy changes it: `version` goes up after each change, and the panel
+ * reloads and makes the new or changed events glow.
+ */
+export function CalendarPanel({ version, onClose }: { version: number; onClose: () => void }) {
+  const calendarRef = useRef<FullCalendar>(null);
+  const [range, setRange] = useState<{ start: Date; end: Date } | null>(null);
+  const [title, setTitle] = useState("");
+  const [view, setView] = useState("timeGridWeek");
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [glowing, setGlowing] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<CalendarEvent | null>(null);
+  const shownVersion = useRef(version);
+  const shownEvents = useRef<CalendarEvent[]>([]);
+
+  useEffect(() => {
+    if (!range) return;
+    let current = true;
+    const query = new URLSearchParams({ start: range.start.toISOString(), end: range.end.toISOString() });
+    api<CalendarEvent[]>(`/api/events?${query}`).then((items) => {
+      if (!current) return;
+      // Only a change by Sarjy glows; moving to another week does not.
+      if (version !== shownVersion.current) {
+        const before = new Set(shownEvents.current.map((item) => `${item.id}@${item.updated_at}`));
+        const changed = items.filter((item) => !before.has(`${item.id}@${item.updated_at}`));
+        if (changed.length) setGlowing(new Set(changed.map((item) => item.id)));
+      }
+      shownVersion.current = version;
+      shownEvents.current = items;
+      setEvents(items);
+      setLoaded(true);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [range, version]);
+
+  useEffect(() => {
+    if (!glowing.size) return;
+    const timer = setTimeout(() => setGlowing(new Set()), GLOW_MS);
+    return () => clearTimeout(timer);
+  }, [glowing]);
+
+  const calendar = () => calendarRef.current?.getApi();
+
+  return <aside className="calendar-panel" aria-label="Calendar">
+    <header className="calendar-header">
+      <div className="calendar-title">{title}</div>
+      <div className="calendar-nav">
+        <button className="icon-button" onClick={() => calendar()?.prev()} aria-label="Previous"><ChevronLeft size={17} /></button>
+        <button className="calendar-today" onClick={() => calendar()?.today()}>Today</button>
+        <button className="icon-button" onClick={() => calendar()?.next()} aria-label="Next"><ChevronRight size={17} /></button>
+      </div>
+      <div className="calendar-views" role="tablist">{views.map(([name, label]) => <button key={name} role="tab" aria-selected={view === name} onClick={() => calendar()?.changeView(name)}>{label}</button>)}</div>
+      <button className="icon-button calendar-close" onClick={onClose} aria-label="Back to chat"><X size={18} /></button>
+    </header>
+    {loaded && !events.length && <p className="calendar-empty">Nothing here yet. Ask Sarjy to plan your week.</p>}
+    <div className="calendar-body">
+      <FullCalendar
+        ref={calendarRef}
+        plugins={[timeGridPlugin, dayGridPlugin]}
+        initialView="timeGridWeek"
+        headerToolbar={false}
+        height="100%"
+        nowIndicator
+        scrollTime="08:00:00"
+        dayMaxEvents
+        eventDisplay="block"
+        editable={false}
+        events={events.map((item) => ({ id: item.id, title: item.title, start: item.start, end: item.end, allDay: item.all_day, classNames: glowing.has(item.id) ? ["event-glow"] : [] }))}
+        eventContent={EventContent}
+        eventClick={({ event }) => setSelected(events.find((item) => item.id === event.id) ?? null)}
+        datesSet={({ start, end, view }) => { setRange({ start, end }); setTitle(view.title); setView(view.type); }}
+      />
+    </div>
+    {selected && <div className="memory-scrim" onClick={() => setSelected(null)}><div className="memory-panel" role="dialog" aria-label={selected.title} onClick={(event) => event.stopPropagation()}>
+      <div className="memory-header"><h2 dir="auto">{selected.title}</h2><button className="icon-button" onClick={() => setSelected(null)} aria-label="Close"><X size={18} /></button></div>
+      <p className="event-when">{when(selected)}</p>
+      {selected.notes && <p className="memory-text" dir="auto">{selected.notes}</p>}
+      <p className="event-hint">To change it, ask Sarjy.</p>
+    </div></div>}
+  </aside>;
+}

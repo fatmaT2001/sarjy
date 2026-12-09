@@ -3,8 +3,10 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, status
@@ -18,6 +20,7 @@ from sarjy.agent.context import SarjyContext
 from sarjy.agent.summary import SUMMARIZE_AFTER, summarize_old_messages
 from sarjy.config import settings
 from sarjy.data.repositories.conversations import ConversationRepository
+from sarjy.data.repositories.events import EventRepository
 from sarjy.data.repositories.messages import MessageRepository
 from sarjy.data.repositories.profiles import ProfileRepository
 from sarjy.data.session import SessionFactory, engine, get_db_session
@@ -35,6 +38,7 @@ app.add_middleware(
 )
 
 conversation_repository = ConversationRepository()
+event_repository = EventRepository()
 message_repository = MessageRepository()
 profile_repository = ProfileRepository()
 
@@ -88,6 +92,10 @@ class MemoryUpdate(BaseModel):
     long_term_memory: str = Field(max_length=12000)
 
 
+class TimezoneUpdate(BaseModel):
+    timezone: str = Field(min_length=1, max_length=64)
+
+
 # Supabase signs each session token. Checking the signature here, with Supabase's public keys
 # (fetched once and cached), saves a call to Supabase on every request. A token signed with a new
 # key makes the client fetch the keys again.
@@ -130,6 +138,19 @@ def serialize_message(message) -> dict:
         "role": message.role,
         "content": message.content,
         "created_at": message.created_at,
+    }
+
+
+def serialize_event(event) -> dict:
+    return {
+        "id": str(event.id),
+        "title": event.title,
+        "start": event.starts_at,
+        "end": event.ends_at,
+        "all_day": event.all_day,
+        "notes": event.notes,
+        "synced": event.google_event_id is not None,
+        "updated_at": event.updated_at,
     }
 
 
@@ -215,7 +236,11 @@ async def send_message(
         async for event in agent.stream_events(
             messages,
             conversation.summary,
-            SarjyContext(str(user_id), str(conversation_id)),
+            SarjyContext(
+                str(user_id),
+                str(conversation_id),
+                timezone=profile.timezone if profile else "UTC",
+            ),
             memory=profile.long_term_memory if profile else "",
         ):
             if event["type"] == "text":
@@ -289,3 +314,25 @@ async def update_memory(
     if profile is None:
         raise HTTPException(status_code=404, detail="User profile not found")
     return {"long_term_memory": profile.long_term_memory}
+
+
+@app.put("/api/profile/timezone", status_code=status.HTTP_204_NO_CONTENT)
+async def update_timezone(
+    payload: TimezoneUpdate, user_id: CurrentUser, session: DatabaseSession
+) -> None:
+    try:
+        ZoneInfo(payload.timezone)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="Unknown timezone") from exc
+    await profile_repository.update_timezone(session, user_id, payload.timezone)
+
+
+@app.get("/api/events")
+async def list_events(
+    start: datetime, end: datetime, user_id: CurrentUser, session: DatabaseSession
+) -> list[dict]:
+    """The events that overlap the range the calendar shows. Both ends carry a UTC offset."""
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(status_code=422, detail="start and end need a UTC offset")
+    events = await event_repository.list_between(session, user_id, start, end)
+    return [serialize_event(item) for item in events]

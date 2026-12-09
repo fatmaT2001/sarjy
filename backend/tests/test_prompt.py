@@ -1,3 +1,6 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 from sarjy.agent.prompt import build_prompt
 
 
@@ -14,6 +17,13 @@ def test_prompt_includes_summary_only_when_there_is_one():
     assert "Summary of the earlier part" not in build_prompt("", "", "text")
 
 
-def test_voice_replies_avoid_markdown():
-    assert "spoken aloud" in build_prompt("", "", "voice")
-    assert "spoken aloud" not in build_prompt("", "", "text")
+def test_prompt_gives_the_users_date_weekday_and_timezone():
+    now = datetime.now(ZoneInfo("Asia/Tokyo"))
+    prompt = build_prompt("", "", "text", "Asia/Tokyo")
+    assert f"{now:%A %Y-%m-%d}" in prompt
+    assert "timezone Asia/Tokyo" in prompt
+
+
+def test_voice_style_comes_last_and_only_in_calls():
+    assert build_prompt("", "", "voice").rstrip().endswith("briefly to repeat.")
+    assert "read aloud" not in build_prompt("", "", "text")

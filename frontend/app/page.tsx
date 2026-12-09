@@ -3,12 +3,13 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { LiveKitRoom, RoomAudioRenderer } from "@livekit/components-react";
 import { Room } from "livekit-client";
-import { AudioLines, Menu, Mic, MoreHorizontal, Plus, Send, X } from "lucide-react";
+import { AudioLines, CalendarDays, Menu, Mic, MoreHorizontal, Plus, Send, X } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { api, streamEvents, type Conversation, type Message } from "@/lib/api";
 import { messageTime } from "@/lib/time";
 import { signOut } from "./auth/actions";
+import { CalendarPanel, CalendarUpdates } from "./calendar";
 import { SarjyAvatar } from "./sarjy-avatar";
 import { SubmitButton } from "./submit-button";
 import { LiveTranscript, VoiceControls, type TypedLine, type VoiceConnection } from "./voice";
@@ -16,7 +17,14 @@ import { LiveTranscript, VoiceControls, type TypedLine, type VoiceConnection } f
 const DAY = 24 * 60 * 60 * 1000;
 
 // What the status line says while each tool runs.
-const toolStatus: Record<string, string> = { update_memory: "Remembering that…" };
+const toolStatus: Record<string, string> = {
+  update_memory: "Remembering that…",
+  list_events: "Checking your calendar…",
+  add_event: "Adding it to your calendar…",
+  change_event: "Updating your calendar…",
+  remove_event: "Taking it off your calendar…",
+};
+const calendarTools = new Set(["add_event", "change_event", "remove_event"]);
 
 function dateGroup(iso: string) {
   const startOfToday = new Date().setHours(0, 0, 0, 0);
@@ -47,6 +55,10 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [welcomeKey, setWelcomeKey] = useState(0);
+  // Goes up each time Sarjy changes the calendar, so the calendar reloads.
+  const [calendarVersion, setCalendarVersion] = useState(0);
+  // Hides the calendar on a wide screen; on a phone, shows it in place of the chat.
+  const [calendarToggled, setCalendarToggled] = useState(false);
   const openingRef = useRef<string | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -62,6 +74,8 @@ export default function Home() {
       setAvatarFailed(false);
     });
     api<Conversation[]>("/api/conversations").then(setConversations).catch(() => setError("Could not load your conversations."));
+    // Sarjy reads and writes times in this timezone.
+    api("/api/profile/timezone", { method: "PUT", body: JSON.stringify({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }).catch(() => {});
     return () => subscription.unsubscribe();
   }, []);
 
@@ -172,7 +186,10 @@ export default function Home() {
           setMessages((items) => [...items.filter((item) => item.id !== "reply"), reply]);
         } else if (event.type === "tool_start") setStatus(toolStatus[event.name] ?? "Working on it…");
         // After a tool the model reads its result and goes on.
-        else if (event.type === "tool_end") setStatus(answer ? null : "Thinking…");
+        else if (event.type === "tool_end") {
+          setStatus(answer ? null : "Thinking…");
+          if (event.ok && calendarTools.has(event.name)) setCalendarVersion((version) => version + 1);
+        }
         else if (event.type === "slow") setStatus("This is taking longer than usual…");
       });
       const saved = await api<Message[]>(`/api/conversations/${id}/messages`);
@@ -203,6 +220,7 @@ export default function Home() {
 
   async function endCall() {
     setVoice(null);
+    setCalendarVersion((version) => version + 1);
     if (!activeId) return;
     await whileBusy("call", async () => {
       // Give the agent a moment to save the last turn.
@@ -239,7 +257,7 @@ export default function Home() {
     return () => observer.disconnect();
   }, [hasMessages]);
 
-  return <main className="app-shell">
+  return <main className={`app-shell ${calendarToggled ? "calendar-toggled" : ""}`}>
     <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
       <div className="brand-row"><a className="brand" href="#"><SarjyAvatar size={30} /> sarjy<span className="brand-period">.</span></a><button className="icon-button mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={18} /></button></div>
       <button className="new-chat" onClick={startNewConversation} disabled={voice !== null}><Plus size={17} /> New conversation</button>
@@ -256,15 +274,15 @@ export default function Home() {
 
     <LiveKitRoom room={room} serverUrl={voice?.url} token={voice?.token} connect={voice !== null} audio onDisconnected={() => { if (voice) endCall(); }} style={{ display: "contents" }}>
       <section className="chat-panel">
-        <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={19} /></button><div className="topbar-title">{activeTitle}</div></header>
+        <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={19} /></button><div className="topbar-title">{activeTitle}</div><button className="icon-button" onClick={() => setCalendarToggled((toggled) => !toggled)} aria-label="Show or hide the calendar"><CalendarDays size={18} /></button></header>
 
         <div className={`conversation-view ${hasMessages || loading ? "has-messages" : ""}`}>
           {loading ? <div className="messages-wrap" role="status" aria-label="Loading conversation"><div className="skeleton skeleton-user" /><div className="skeleton skeleton-assistant" /><div className="skeleton skeleton-user" /><div className="skeleton skeleton-assistant" /></div> : !hasMessages ? <div className="welcome" key={welcomeKey}>
             <div className="welcome-avatar"><SarjyAvatar size={88} /></div>
-            <div className="eyebrow"><span className="eyebrow-line" /> A MOMENT FOR YOU <span className="eyebrow-line" /></div>
+            <div className="eyebrow"><span className="eyebrow-line" /> PLAN WITH SARJY <span className="eyebrow-line" /></div>
             <h1>Where would you<br />like to <em>begin?</em></h1>
-            <p>A thought, a question, or just a little space to think out loud.<br className="desktop-break" /> I’m here with you.</p>
-            <div className="suggestion-row"><button onClick={() => setDraft("Help me think through something on my mind")}>Something on my mind <span>↗</span></button><button onClick={() => setDraft("Help me plan my week")}>Plan my week <span>↗</span></button><button onClick={() => setDraft("I just want to talk")}>Just talk <span>↗</span></button></div>
+            <p>Tell me what’s coming up, in Arabic or English,<br className="desktop-break" /> and I’ll put it on your calendar.</p>
+            <div className="suggestion-row"><button onClick={() => setDraft("Help me plan my week")}>Plan my week <span>↗</span></button><button onClick={() => setDraft("What’s on my calendar today?")}>What’s on today? <span>↗</span></button><button onClick={() => setDraft("Add ")}>Add an event <span>↗</span></button></div>
           </div> : <div className="messages-wrap" ref={messagesRef}>{messages.map((message) => <article key={message.id} className={`message message-${message.role}`}>
             {message.role === "assistant" ? <><div className="message-avatar"><SarjyAvatar size={30} /></div><div className="message-body"><div className="message-author">Sarjy <time>· {messageTime(message.created_at)}</time></div><p>{message.content}</p></div></> : <div className="user-message"><div className="user-bubble">{message.content}</div><time className="message-time">{messageTime(message.created_at)}</time></div>}
           </article>)}
@@ -276,12 +294,14 @@ export default function Home() {
         <div className="composer-area">
           {error && <div className="chat-error">{error}</div>}
           {voice ? <VoiceControls onEnd={() => room.disconnect()} /> : <div className="voice-card"><SarjyAvatar size={44} /><div className="voice-card-copy"><div className="voice-card-title">Talk it out<span className="live-indicator" /></div><p>Sometimes it’s easier to say it out loud.</p></div><button className="mic-button" aria-busy={busy === "call"} onClick={startCall} aria-label="Start voice conversation"><Mic size={19} /></button><div className="audio-mark" aria-hidden="true"><AudioLines size={19} /></div></div>}
-          <form className="composer" onSubmit={sendMessage}><textarea ref={composerRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(event); } }} placeholder="Write a thought, ask a question..." rows={1} /><div className="composer-actions"><span className="composer-hint">Sarjy is here to think with you</span><button type="submit" className="send-button" disabled={!draft.trim() || sending} aria-label="Send message"><Send size={16} /></button></div></form>
+          <form className="composer" onSubmit={sendMessage}><textarea ref={composerRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(event); } }} placeholder="Add an event, plan your week, ask what’s coming up..." rows={1} /><div className="composer-actions"><span className="composer-hint">Sarjy keeps your calendar</span><button type="submit" className="send-button" disabled={!draft.trim() || sending} aria-label="Send message"><Send size={16} /></button></div></form>
           <div className="composer-footnote"><span>Made for the in-between moments <span className="footnote-sparkle">✳</span></span></div>
         </div>
       </section>
       <RoomAudioRenderer />
+      {voice && <CalendarUpdates onChange={() => setCalendarVersion((version) => version + 1)} />}
     </LiveKitRoom>
+    <CalendarPanel version={calendarVersion} onClose={() => setCalendarToggled(false)} />
 
     {memory !== null && <div className="memory-scrim" onClick={() => setMemory(null)}><div className="memory-panel" role="dialog" aria-label="What Sarjy remembers" onClick={(event) => event.stopPropagation()}>
       <div className="memory-header"><h2>What Sarjy remembers</h2><button className="icon-button" onClick={() => setMemory(null)} aria-label="Close"><X size={18} /></button></div>
