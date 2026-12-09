@@ -23,8 +23,11 @@ profile_repository = ProfileRepository()
 
 
 @before_agent(state_schema=SarjyState)
-async def load_memory(state: SarjyState, runtime: Runtime[SarjyContext]) -> dict:
-    # Read every run: a voice call can last many turns, and the memory may change in any of them.
+async def load_memory(state: SarjyState, runtime: Runtime[SarjyContext]) -> dict | None:
+    # Typed chat reads the memory with the conversation, on the same connection.
+    if "memory" in state:
+        return None
+    # A voice call reads it every run: the call can last many turns, and it may change in any.
     async with SessionFactory() as db:
         profile = await profile_repository.get_by_id(db, UUID(runtime.context.user_id))
     return {"memory": profile.long_term_memory if profile else ""}

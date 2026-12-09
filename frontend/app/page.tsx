@@ -6,7 +6,7 @@ import { Room } from "livekit-client";
 import { AudioLines, Compass, Menu, Mic, MoreHorizontal, Plus, Send, X } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
-import { api, type Conversation, type Message } from "@/lib/api";
+import { api, streamText, type Conversation, type Message } from "@/lib/api";
 import { signOut } from "./auth/actions";
 import { LiveTranscript, VoiceControls, type TypedLine, type VoiceConnection } from "./voice";
 
@@ -126,12 +126,17 @@ export default function Home() {
     setMessages((items) => [...items, pending]);
     try {
       const id = await ensureConversation();
-      const saved = await api<Message[]>(`/api/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ content: text }) });
-      const next = [...messages, ...saved];
-      setMessages(next);
-      await refreshTitle(id, next.length);
+      let answer = "";
+      await streamText(`/api/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ content: text }) }, (piece) => {
+        answer += piece;
+        const reply: Message = { id: "reply", role: "assistant", content: answer, created_at: new Date().toISOString() };
+        setMessages((items) => [...items.filter((item) => item.id !== "reply"), reply]);
+      });
+      const saved = await api<Message[]>(`/api/conversations/${id}/messages`);
+      setMessages(saved);
+      await refreshTitle(id, saved.length);
     } catch {
-      setMessages((items) => items.filter((item) => item !== pending));
+      setMessages((items) => items.filter((item) => item !== pending && item.id !== "reply"));
       setDraft(text);
       setError("Sarjy couldn’t answer just now. Please try again.");
     } finally {
@@ -201,7 +206,7 @@ export default function Home() {
             {message.role === "assistant" ? <><div className="message-avatar"><Compass size={17} /></div><div className="message-body"><div className="message-author">Sarjy</div><p>{message.content}</p></div></> : <div className="user-bubble">{message.content}</div>}
           </article>)}
             {voice && <LiveTranscript typed={typedInCall} />}
-            {sending && <article className="message message-assistant"><div className="message-avatar"><Compass size={17} /></div><div className="message-body"><div className="message-author">Sarjy</div><p className="typing">Thinking…</p></div></article>}
+            {sending && messages[messages.length - 1]?.id !== "reply" && <article className="message message-assistant"><div className="message-avatar"><Compass size={17} /></div><div className="message-body"><div className="message-author">Sarjy</div><p className="typing">Thinking…</p></div></article>}
           </div>}
         </div>
 

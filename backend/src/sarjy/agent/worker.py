@@ -12,7 +12,6 @@ from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID
 
-from langchain_core.messages import AIMessageChunk
 from livekit.agents import (
     Agent,
     AgentServer,
@@ -32,7 +31,7 @@ from livekit.plugins import langchain, silero
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
 from sarjy.agent.context import SarjyContext
-from sarjy.agent.graph import graph, to_message
+from sarjy.agent.graph import graph, stream_answer, to_message
 from sarjy.agent.summary import summarize_old_messages
 from sarjy.config import settings
 from sarjy.data.repositories.conversations import ConversationRepository
@@ -66,18 +65,8 @@ class SarjyAgent(Agent):
             for item in chat_ctx.messages()
             if item.role in ("user", "assistant") and item.text_content
         ]
-        async for chunk, metadata in graph.astream(
-            {"messages": messages, "summary": self.summary},
-            context=self.context,
-            stream_mode="messages",
-        ):
-            # Only the model's own words are spoken, never tool results.
-            if (
-                metadata["langgraph_node"] == "model"
-                and isinstance(chunk, AIMessageChunk)
-                and chunk.text
-            ):
-                yield chunk.text
+        async for text in stream_answer(messages, self.summary, self.context):
+            yield text
 
 
 def prewarm(proc: JobProcess) -> None:

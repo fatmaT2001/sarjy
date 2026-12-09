@@ -4,6 +4,9 @@ WORKDIR /app
 COPY pyproject.toml README.md* ./
 COPY src ./src
 RUN pip install --no-cache-dir ".[agent]"
+# LiveKit Cloud runs agents as an unprivileged user.
+RUN useradd --create-home appuser
+USER appuser
 # Baked into the image so a call does not wait for the VAD and turn detector models.
 # Importing the worker reads the settings, so the build gives placeholders; LiveKit Cloud gives the real ones.
 RUN DATABASE_URL=postgresql://build@localhost/build SUPABASE_URL=https://build SUPABASE_ANON_KEY=build \

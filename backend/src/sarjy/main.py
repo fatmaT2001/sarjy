@@ -1,20 +1,27 @@
+import asyncio
+import logging
+import time
 from typing import Annotated
 from uuid import UUID
 
-import httpx
+import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sarjy.agent import graph as agent
-from sarjy.agent.summary import summarize_old_messages
+from sarjy.agent.context import SarjyContext
+from sarjy.agent.summary import SUMMARIZE_AFTER, summarize_old_messages
 from sarjy.config import settings
 from sarjy.data.repositories.conversations import ConversationRepository
 from sarjy.data.repositories.messages import MessageRepository
 from sarjy.data.repositories.profiles import ProfileRepository
-from sarjy.data.session import engine, get_db_session
+from sarjy.data.session import SessionFactory, engine, get_db_session
 from sarjy.voice import create_voice_token
+
+logger = logging.getLogger("sarjy")
 
 app = FastAPI(title="Sarjy API", version="0.1.0")
 app.add_middleware(
@@ -46,26 +53,26 @@ class MemoryUpdate(BaseModel):
     long_term_memory: str = Field(max_length=12000)
 
 
+# Supabase signs each session token. Checking the signature here, with Supabase's public keys
+# (fetched once and cached), saves a call to Supabase on every request. A token signed with a new
+# key makes the client fetch the keys again.
+supabase_keys = jwt.PyJWKClient(
+    f"{settings.supabase_url}/auth/v1/.well-known/jwks.json", lifespan=24 * 60 * 60
+)
+
+
 async def get_current_user(authorization: Annotated[str | None, Header()] = None) -> UUID:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in required")
     access_token = authorization[7:].strip()
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            response = await client.get(
-                f"{settings.supabase_url}/auth/v1/user",
-                headers={
-                    "apikey": settings.supabase_anon_key,
-                    "Authorization": f"Bearer {access_token}",
-                },
-            )
-            response.raise_for_status()
-            user_id = response.json()["id"]
+        key = await asyncio.to_thread(supabase_keys.get_signing_key_from_jwt, access_token)
+        claims = jwt.decode(access_token, key.key, algorithms=["ES256"], audience="authenticated")
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session"
         ) from exc
-    return UUID(user_id)
+    return UUID(claims["sub"])
 
 
 CurrentUser = Annotated[UUID, Depends(get_current_user)]
@@ -149,22 +156,50 @@ async def list_messages(
     return [serialize_message(item) for item in messages]
 
 
-@app.post("/api/conversations/{conversation_id}/messages", status_code=status.HTTP_201_CREATED)
+@app.post("/api/conversations/{conversation_id}/messages")
 async def send_message(
     conversation_id: UUID, payload: MessageCreate, user_id: CurrentUser, session: DatabaseSession
-) -> list[dict]:
-    """Typed message outside a voice call: save it, let the agent answer, save the answer."""
-    user_message = await message_repository.create(
-        session, conversation_id, user_id, "user", payload.content
-    )
-    if user_message is None:
+) -> StreamingResponse:
+    """Typed message outside a voice call: save it, stream the agent's answer, save the answer."""
+    # The reads come before the save: its commit closes the session's one connection.
+    conversation = await conversation_repository.get_owned(session, conversation_id, user_id)
+    if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    answer = await agent.reply(user_id, conversation_id)
-    assistant_message = await message_repository.create(
-        session, conversation_id, user_id, "assistant", answer
+    rows = await message_repository.list_after(
+        session, conversation_id, conversation.summarized_until
     )
-    await summarize_old_messages(conversation_id)
-    return [serialize_message(user_message), serialize_message(assistant_message)]
+    profile = await profile_repository.get_by_id(session, user_id)
+    await message_repository.create(session, conversation_id, user_id, "user", payload.content)
+    messages = [agent.to_message(row.role, row.content) for row in rows]
+    messages.append(agent.to_message("user", payload.content))
+
+    async def answer():
+        started = time.perf_counter()
+        first_word = None
+        parts = []
+        async for text in agent.stream_answer(
+            messages,
+            conversation.summary,
+            SarjyContext(str(user_id), str(conversation_id)),
+            memory=profile.long_term_memory if profile else "",
+        ):
+            first_word = first_word or time.perf_counter() - started
+            parts.append(text)
+            yield text
+        logger.warning(
+            "typed reply: first word %.2fs, full answer %.2fs",
+            first_word or 0,
+            time.perf_counter() - started,
+        )
+        # The request's own session may already be closed once the response streams.
+        async with SessionFactory() as db:
+            await message_repository.create(
+                db, conversation_id, user_id, "assistant", "".join(parts)
+            )
+        if len(messages) + 1 > SUMMARIZE_AFTER:
+            await summarize_old_messages(conversation_id)
+
+    return StreamingResponse(answer(), media_type="text/plain; charset=utf-8")
 
 
 @app.post("/api/conversations/{conversation_id}/title")

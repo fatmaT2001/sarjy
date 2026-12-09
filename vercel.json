@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["fra1"],
   "services": {
     "frontend": { "root": "frontend/", "framework": "nextjs" },
     "backend": { "root": "backend/", "framework": "fastapi" }
