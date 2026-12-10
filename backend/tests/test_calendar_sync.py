@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from sarjy.agent.tools import to_utc
-from sarjy.calendar_sync import make_state, read_state, to_google
+from sarjy.calendar_sync import make_state, read_state, to_google, to_google_task
 
 
 def test_state_names_the_user_who_started_the_connection():
@@ -34,3 +34,13 @@ def test_all_day_event_uses_local_dates_with_an_exclusive_end():
     body = to_google(event, "Africa/Cairo")
     assert body["start"] == {"date": "2026-12-20"}
     assert body["end"] == {"date": "2026-12-24"}
+
+
+def test_task_goes_to_google_tasks_as_its_local_day():
+    starts, ends = to_utc("2026-12-13", None, True, "Africa/Cairo")
+    task = SimpleNamespace(
+        title="Renew passport", notes="", starts_at=starts, ends_at=ends, done=True
+    )
+    body = to_google_task(task, "Africa/Cairo")
+    assert body["due"] == "2026-12-13T00:00:00.000Z"
+    assert body["status"] == "completed"

@@ -26,7 +26,7 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | Text-to-speech | 🟡 Cartesia `sonic-3` through LiveKit Inference (speaks Arabic and English; ElevenLabs is not offered there); move to Cartesia's own key when the LiveKit credit runs out |
 | Where conversation context lives | ✅ LiveKit's pattern for LangChain agents, no checkpointer: the graph gets the conversation's summary plus the messages after it, from `messages` for typed chat and from LiveKit's chat context during a call. Only user and assistant text is saved; tool calls stay inside each run. Past 20 messages after the summary, all but the last 10 fold into `conversations.summary` (after a typed reply and at the end of a call) |
 | Product | ✅ A bilingual planning friend with its own calendar beside the chat (Day, Week, Month), changed only through Sarjy. See `docs/PLANNER_PRD.md` |
-| External API | 🟡 Google Calendar, opt-in, one way (Sarjy to Google); Sarjy offers it once per conversation, then every change syncs |
+| External API | 🟡 Google Calendar and Google Tasks, opt-in, one way (Sarjy to Google): events go to Calendar, tasks to Tasks; Sarjy offers it once per conversation, then every change syncs |
 | Chat model | ✅ Meta `muse-ember-1.1:free` through OpenRouter: 15 of 15 eval messages passed, 5 to 9 s a message. Fallbacks: Groq `openai/gpt-oss-120b` at low reasoning, then `gemini-3.5-flash` with a 15 s timeout. The free price is a launch offer, likely until 2026-12-15 |
 | Deep dive | 🟡 bilingual Arabic and English voice, planned separately |
 
@@ -58,6 +58,8 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | 22 | Google Cloud Console, on the project of the sign-in OAuth client: enable the **Google Calendar API**; add the `calendar.events` scope to the consent screen; add test users (you, and the reviewer's Gmail) | You | ⬜ |
 | 23 | Same OAuth client: add the redirect URIs `https://sarjy-voice-fatma.vercel.app/api/google/callback` and `http://localhost:8000/api/google/callback` | You | ⬜ |
 | 24 | Add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` to `backend/.env`, Vercel and the LiveKit agent's secrets; on Vercel also `GOOGLE_REDIRECT_URI=https://sarjy-voice-fatma.vercel.app/api/google/callback` | You | ⬜ |
+| 25 | Same Google Cloud project: enable the **Google Tasks API**; add the `https://www.googleapis.com/auth/tasks` scope to the consent screen. Users already connected disconnect and connect again once, or their tasks stay out of Google | You | ⬜ |
+| 26 | Supabase: run migration `010_tasks.sql` (`events.kind`, `events.done`), before pushing the tasks backend | You | ⬜ |
 
 ### Vercel environment variables
 
@@ -106,6 +108,7 @@ Sarjy uses a voice pipeline: speech-to-text, then one LangChain agent (`create_a
 | Frontend: calendar panel (FullCalendar), glow on change, event details, mobile switch | ✅ | — | ⬜ | ⬜ | ⬜ |
 | Live calendar refresh: tool events (typed), room data message (voice) | ✅ | — | ⬜ | ⬜ | ⬜ |
 | External API: Google Calendar sync | ✅ | ✅ state signing, event format | ⬜ | ⬜ | ⬜ |
+| Calendar: tasks (one day, done state), lighter in the calendar, synced to Google Tasks | ✅ | ✅ task day, done, Google Tasks format | ⬜ | ⬜ | ⬜ |
 
 ## What the task asks for
 

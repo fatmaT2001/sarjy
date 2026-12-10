@@ -59,6 +59,10 @@
 .calendar-event{display:flex;flex-direction:column;gap:1px;padding:2px 4px;overflow:hidden;line-height:1.3}
 .calendar-event-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .calendar-event-time{font-size:10px;opacity:.75}
+.calendar-body .fc-event.is-task{background:#f3f6ef;border-color:#d9e2ce;border-style:dashed}
+.calendar-event:has(.calendar-task-mark){flex-direction:row;align-items:center;gap:4px}
+.calendar-task-mark{flex:none;display:flex;opacity:.7}
+.calendar-body .is-done .calendar-event-title{text-decoration:line-through;opacity:.55}
 .calendar-body .event-glow{animation:event-glow 2.2s ease-out}
 @keyframes event-glow{0%,40%{box-shadow:0 0 0 3px #93a77f66;background:#d3e0c6}}
 .event-when{color:#5b6357;font-size:13px;margin:12px 0 4px}

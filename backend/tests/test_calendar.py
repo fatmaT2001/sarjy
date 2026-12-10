@@ -31,7 +31,13 @@ def test_all_day_event_covers_whole_local_days():
 def test_event_is_described_in_local_time_with_weekday():
     starts, ends = to_utc("2026-12-10T19:00", None, False, "Africa/Cairo")
     event = SimpleNamespace(
-        id=uuid4(), title="Gym", starts_at=starts, ends_at=ends, all_day=False, notes=""
+        id=uuid4(),
+        title="Gym",
+        starts_at=starts,
+        ends_at=ends,
+        all_day=False,
+        notes="",
+        kind="event",
     )
     assert describe(event, "Africa/Cairo").endswith("| Gym | 2026-12-10 (Thursday) 19:00 to 20:00")
 
@@ -39,7 +45,13 @@ def test_event_is_described_in_local_time_with_weekday():
 def test_all_day_event_names_its_last_day():
     starts, ends = to_utc("2026-12-20", "2026-12-23", True, "Africa/Cairo")
     event = SimpleNamespace(
-        id=uuid4(), title="Trip", starts_at=starts, ends_at=ends, all_day=True, notes=""
+        id=uuid4(),
+        title="Trip",
+        starts_at=starts,
+        ends_at=ends,
+        all_day=True,
+        notes="",
+        kind="event",
     )
     assert describe(event, "Africa/Cairo").endswith(
         "2026-12-20 (Sunday) to 2026-12-23 (Wednesday), all day"
@@ -116,3 +128,32 @@ def test_remove_events_with_an_unknown_id_removes_nothing(calendar):
     result = run(tools.remove_events, event_ids=[str(event.id), "not-an-id"])
     assert result.startswith("Nothing was removed")
     assert len(calendar.events) == 1
+
+
+def test_task_covers_its_one_day(calendar):
+    task = tools.NewEvent(title="Renew passport", kind="task", start="2026-12-13T09:00")
+    run(tools.add_events, events=[task])
+    (event,) = calendar.events.values()
+    assert event.kind == "task" and event.all_day and not event.done
+    assert (event.starts_at, event.ends_at) == to_utc("2026-12-13", None, True, "Africa/Cairo")
+
+
+def test_marking_a_task_done(calendar):
+    task = tools.NewEvent(title="Renew passport", kind="task", start="2026-12-13")
+    run(tools.add_events, events=[task])
+    (event,) = calendar.events.values()
+    result = run(
+        tools.change_events, changes=[tools.EventChange(event_id=str(event.id), done=True)]
+    )
+    assert event.done
+    assert result.endswith("| Renew passport | 2026-12-13 (Sunday), task, done")
+
+
+def test_done_on_an_event_changes_nothing(calendar):
+    run(tools.add_events, events=[tools.NewEvent(title="Gym", start="2026-12-10T19:00")])
+    (event,) = calendar.events.values()
+    result = run(
+        tools.change_events, changes=[tools.EventChange(event_id=str(event.id), done=True)]
+    )
+    assert result.startswith("Nothing was changed") and tools.NOT_A_TASK in result
+    assert not event.done

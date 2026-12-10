@@ -1,4 +1,5 @@
-"""Copies Sarjy's calendar into the user's Google Calendar, one way, once they connect it.
+"""Copies Sarjy's calendar into Google, one way, once the user connects it: events to Google
+Calendar, tasks to Google Tasks.
 
 Google's client libraries are synchronous; four REST endpoints through httpx are enough.
 """
@@ -31,7 +32,9 @@ AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/{calendar}/events"
-SCOPE = "https://www.googleapis.com/auth/calendar.events"
+TASKS_URL = "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks"
+TASKS_SCOPE = "https://www.googleapis.com/auth/tasks"
+SCOPE = f"https://www.googleapis.com/auth/calendar.events {TASKS_SCOPE}"
 STATE_TTL = 10 * 60
 # Google limits requests per user per minute; a long list of new events goes a few at a time.
 PARALLEL = 5
@@ -121,6 +124,19 @@ def to_google(event: Event, timezone: str) -> dict:
     }
 
 
+def to_google_task(event: Event, timezone: str) -> dict:
+    # Google keeps only the date of a task's due time.
+    day = event.starts_at.astimezone(ZoneInfo(timezone))
+    return {
+        "title": event.title,
+        "notes": event.notes,
+        "due": f"{day:%Y-%m-%d}T00:00:00.000Z",
+        "status": "completed" if event.done else "needsAction",
+        # Undoing a task clears its completion time as well.
+        **({} if event.done else {"completed": None}),
+    }
+
+
 async def sync(
     user_id: UUID, timezone: str, saved: Sequence[Event] = (), removed: Sequence[Event] = ()
 ) -> None:
@@ -142,13 +158,23 @@ async def sync(
                     },
                 )
                 token.raise_for_status()
-                headers = {"Authorization": f"Bearer {token.json()['access_token']}"}
-                url = EVENTS_URL.format(calendar=quote(connection.calendar_id))
+                granted = token.json()
+                headers = {"Authorization": f"Bearer {granted['access_token']}"}
+                # Connected before tasks existed, or unticked on Google's consent screen.
+                if TASKS_SCOPE not in granted.get("scope", "").split():
+                    if any(event.kind == "task" for event in [*saved, *removed]):
+                        logger.warning("Tasks not synced: Google Tasks access was not granted")
+                    saved = [event for event in saved if event.kind != "task"]
+                    removed = [event for event in removed if event.kind != "task"]
+                events_url = EVENTS_URL.format(calendar=quote(connection.calendar_id))
                 limit = asyncio.Semaphore(PARALLEL)
 
                 async def push(event: Event) -> str | None:
                     """The new Google id, when the event is created there."""
-                    body = to_google(event, timezone)
+                    if event.kind == "task":
+                        url, body = TASKS_URL, to_google_task(event, timezone)
+                    else:
+                        url, body = events_url, to_google(event, timezone)
                     async with limit:
                         if event.google_event_id:
                             response = await client.patch(
@@ -163,6 +189,7 @@ async def sync(
                         return response.json()["id"]
 
                 async def drop(event: Event) -> None:
+                    url = TASKS_URL if event.kind == "task" else events_url
                     async with limit:
                         response = await client.delete(
                             f"{url}/{event.google_event_id}", headers=headers

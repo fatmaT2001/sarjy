@@ -9,7 +9,8 @@ from sarjy.data.base import Base
 
 
 class Event(Base):
-    """A calendar event. Times are UTC; the user's timezone turns them into local times."""
+    """A calendar event or task. A task covers one whole day and can be done. Times are UTC;
+    the user's timezone turns them into local times."""
 
     __tablename__ = "events"
 
@@ -24,6 +25,9 @@ class Event(Base):
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     all_day: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    kind: Mapped[str] = mapped_column(Text, nullable=False, default="event")
+    done: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # The Google Calendar event id, or for a task its Google Tasks id.
     google_event_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

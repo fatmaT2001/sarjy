@@ -6,7 +6,7 @@ import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import type { EventContentArg } from "@fullcalendar/core";
 import { useDataChannel } from "@livekit/components-react";
-import { Check, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Circle, CircleCheck, X } from "lucide-react";
 import { api, type CalendarEvent } from "@/lib/api";
 import { Skeleton } from "./skeleton";
 
@@ -20,7 +20,11 @@ const MIN_WIDTH = 340;
 const MAX_SHARE = 0.6;
 
 function EventContent({ event, timeText }: EventContentArg) {
-  return <div className="calendar-event" dir="auto"><span className="calendar-event-title">{event.title}</span>{timeText && <span className="calendar-event-time">{timeText}</span>}</div>;
+  const { kind, done } = event.extendedProps;
+  return <div className="calendar-event" dir="auto">
+    {kind === "task" && <span className="calendar-task-mark" aria-label={done ? "Done task" : "Task"}>{done ? <CircleCheck size={11} /> : <Circle size={11} />}</span>}
+    <span className="calendar-event-title">{event.title}</span>{timeText && <span className="calendar-event-time">{timeText}</span>}
+  </div>;
 }
 
 function when(event: CalendarEvent) {
@@ -28,6 +32,7 @@ function when(event: CalendarEvent) {
   const end = new Date(event.end);
   const day = (date: Date) => date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   const time = (date: Date) => date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (event.kind === "task") return day(start);
   if (event.all_day) {
     // An all-day event ends at midnight after its last day.
     const lastDay = new Date(end.getTime() - 1);
@@ -89,7 +94,7 @@ export function CalendarPanel({ version, onClose, width, onResize }: { version: 
   }
 
   async function disconnectGoogle() {
-    if (!window.confirm("Stop copying your plans to Google Calendar? Events already there stay.")) return;
+    if (!window.confirm("Stop copying your plans to Google Calendar and Google Tasks? What's already there stays.")) return;
     setGoogleBusy(true);
     try {
       await api("/api/google", { method: "DELETE" });
@@ -173,7 +178,11 @@ export function CalendarPanel({ version, onClose, width, onResize }: { version: 
         dayMaxEvents
         eventDisplay="block"
         editable={false}
-        events={events.map((item) => ({ id: item.id, title: item.title, start: item.start, end: item.end, allDay: item.all_day, classNames: glowing.has(item.id) ? ["event-glow"] : [] }))}
+        events={events.map((item) => ({
+          id: item.id, title: item.title, start: item.start, end: item.end, allDay: item.all_day,
+          extendedProps: { kind: item.kind, done: item.done },
+          classNames: [item.kind === "task" && "is-task", item.done && "is-done", glowing.has(item.id) && "event-glow"].filter((name): name is string => !!name),
+        }))}
         eventContent={EventContent}
         eventClick={({ event }) => setSelected(events.find((item) => item.id === event.id) ?? null)}
         datesSet={({ start, end, view }) => { setRange({ start, end }); setTitle(view.title); setView(view.type); }}
@@ -181,9 +190,9 @@ export function CalendarPanel({ version, onClose, width, onResize }: { version: 
     </div>
     {selected && <div className="memory-scrim" onClick={() => setSelected(null)}><div className="memory-panel" role="dialog" aria-label={selected.title} onClick={(event) => event.stopPropagation()}>
       <div className="memory-header"><h2 dir="auto">{selected.title}</h2><button className="icon-button" onClick={() => setSelected(null)} aria-label="Close"><X size={18} /></button></div>
-      <p className="event-when">{when(selected)}</p>
+      <p className="event-when">{when(selected)}{selected.kind === "task" && (selected.done ? " · Task · Done" : " · Task")}</p>
       {selected.notes && <p className="memory-text" dir="auto">{selected.notes}</p>}
-      {selected.synced && <p className="event-synced"><Check size={12} /> In your Google Calendar</p>}
+      {selected.synced && <p className="event-synced"><Check size={12} /> {selected.kind === "task" ? "In your Google Tasks" : "In your Google Calendar"}</p>}
       <p className="event-hint">To change it, ask Sarjy.</p>
     </div></div>}
   </aside>;

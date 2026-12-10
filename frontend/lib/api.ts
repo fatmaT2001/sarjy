@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/client";
 // `key` stays the same when a streamed message is swapped for its saved copy, so React keeps it on screen.
 export type Message = { id: string; role: "user" | "assistant"; content: string; created_at: string; key?: string };
 export type Conversation = { id: string; title: string; created_at: string; updated_at: string };
-export type CalendarEvent = { id: string; title: string; start: string; end: string; all_day: boolean; notes: string; synced: boolean; updated_at: string };
+export type CalendarEvent = { id: string; title: string; start: string; end: string; all_day: boolean; notes: string; kind: "event" | "task"; done: boolean; synced: boolean; updated_at: string };
 
 async function request(path: string, init: RequestInit): Promise<Response> {
   const { data } = await createClient().auth.getSession();

@@ -152,6 +152,8 @@ def serialize_event(event) -> dict:
         "end": event.ends_at,
         "all_day": event.all_day,
         "notes": event.notes,
+        "kind": event.kind,
+        "done": event.done,
         "synced": event.google_event_id is not None,
         "updated_at": event.updated_at,
     }

@@ -1,9 +1,10 @@
-"""Runs Sarjy's real agent (model, prompt, tools) through three whole conversations, in English, in
-Arabic and in a mix, and checks the calendar and the reply after every message. Each conversation
-adds several events, corrects one, changes several, removes several and clears a day. The calendar
-is kept in memory, so nothing touches the database.
+"""Runs Sarjy's real agent (model, prompt, tools) through four whole conversations, in English, in
+Arabic, in a mix and with tasks, and checks the calendar and the reply after every message. The
+first three add several events, correct one, change several, remove several and clear a day; the
+last adds tasks next to an event and marks one done. The calendar is kept in memory, so nothing
+touches the database.
 
-    uv run --native-tls python evals/calendar_cases.py           # all three
+    uv run --native-tls python evals/calendar_cases.py           # all four
     uv run --native-tls python evals/calendar_cases.py arabic    # flows whose name has these words
     uv run --native-tls python evals/calendar_cases.py --model openrouter:google/gemma-4-31b-it:free
 
@@ -134,6 +135,16 @@ def one_timed(events, words, days, start, end, problems) -> None:
             expect(problems, f"{ends:%H:%M}" == end, f"{words[0]} ends at {ends:%H:%M}, not {end}")
 
 
+def one_task(events, words, days, done, problems) -> None:
+    found = titled(events, *words)
+    expect(problems, len(found) == 1, f"expected one {words[0]} task, found {len(found)}")
+    if len(found) == 1:
+        task = found[0]
+        expect(problems, task.kind == "task", f"{words[0]} is an event, not a task")
+        expect(problems, local(task)[0].date() in days, f"{words[0]} is on {local(task)[0]:%A}")
+        expect(problems, task.done == done, f"{words[0]} done is {task.done}, not {done}")
+
+
 def in_language(reply: str, arabic: bool, problems) -> None:
     share = len(ARABIC.findall(reply)) / max(1, len(re.findall(r"\w", reply)))
     if arabic:
@@ -175,6 +186,7 @@ def check(*parts):
 
 MONDAY, TUESDAY, THURSDAY, FRIDAY, SATURDAY = (weekday_dates(d) for d in (0, 1, 3, 4, 5))
 NEXT_SATURDAY, NEXT_SUNDAY = next_day(5), next_day(6)
+TOMORROW = {TODAY + timedelta(days=1)}
 ENGLISH = lambda e, r, p: in_language(r, False, p)
 IN_ARABIC = lambda e, r, p: in_language(r, True, p)
 
@@ -339,6 +351,36 @@ FLOWS = [
             ("Brunch with Hala", NEXT_SUNDAY, "11:00", "12:00"),
         ],
     ),
+    Flow(
+        "tasks",
+        [
+            Step(
+                "Pay the water bill on Thursday, and swimming Thursday 7 to 8pm",
+                check(
+                    lambda e, r, p: count(e, 2, p),
+                    lambda e, r, p: one_task(e, ["water"], THURSDAY, False, p),
+                    lambda e, r, p: one_timed(e, ["swim"], THURSDAY, "19:00", "20:00", p),
+                    ENGLISH,
+                ),
+            ),
+            Step(
+                "لازم أكلم جدتي بكرة",
+                check(
+                    lambda e, r, p: count(e, 3, p),
+                    lambda e, r, p: one_task(e, ["جدت", "grand"], TOMORROW, False, p),
+                    IN_ARABIC,
+                ),
+            ),
+            Step(
+                "I paid the water bill",
+                check(
+                    lambda e, r, p: count(e, 3, p),
+                    lambda e, r, p: one_task(e, ["water"], THURSDAY, True, p),
+                    ENGLISH,
+                ),
+            ),
+        ],
+    ),
 ]
 
 
@@ -356,6 +398,8 @@ def seed_event(calendar: MemoryCalendar, user_id, title, day, start, end) -> Non
         ends_at=ends,
         all_day=start is None,
         notes="",
+        kind="event",
+        done=False,
     )
     calendar.events[event.id] = event
 

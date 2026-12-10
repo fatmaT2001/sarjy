@@ -63,15 +63,16 @@ already in Google stay there. A failed copy is logged and never fails Sarjy's ow
 
 - `profiles`: the user's memory and timezone.
 - `conversations` and `messages`: the chat history, with a running summary of older messages.
-- `events`: title, start, end, all-day flag, notes, and the Google event id once synced. Times
-  are stored in UTC and shown in the user's timezone.
+- `events`: title, start, end, all-day flag, notes, kind (`event` or `task`), done, and the
+  Google id once synced (a Calendar event id, or a Google Tasks id for a task). A task covers one
+  whole day. Times are stored in UTC and shown in the user's timezone.
 - `google_connections`: the Google refresh token. Only the backend can read it.
 
 ## Agent tools
 
 - `list_events(start_date, end_date)`
-- `add_events([{title, start, end, all_day, notes}, ...])`
-- `change_events([{event_id, title, start, end, notes}, ...])`
+- `add_events([{title, kind, start, end, all_day, notes}, ...])`: a task gives only its day
+- `change_events([{event_id, title, start, end, notes, done}, ...])`: `done` is for tasks only
 - `remove_events([event_id, ...])`
 - `update_memory(memory)`
 
