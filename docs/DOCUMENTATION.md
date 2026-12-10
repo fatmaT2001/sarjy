@@ -401,6 +401,9 @@ after 30 s without any event.
 
 ## 9. External API: Google Calendar
 
+To set it up from scratch (Google Cloud, Supabase, Vercel and LiveKit, step by step), see
+[`GOOGLE_SETUP.md`](GOOGLE_SETUP.md).
+
 **Why it makes Sarjy more useful:** Sarjy's own calendar works for everyone with no setup, but it
 lives only inside Sarjy. Copying the plans into Google Calendar puts them where people already
 look, with Google's reminders on their phone. The sync is one way (Sarjy to Google) and opt-in, so
