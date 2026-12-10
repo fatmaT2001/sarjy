@@ -196,6 +196,8 @@ export function CalendarPanel({ version, onClose, width, onResize }: { version: 
         nowIndicator
         scrollTime="08:00:00"
         dayMaxEvents
+        // A 15-minute event still has room for one line of text.
+        eventMinHeight={22}
         eventDisplay="block"
         editable={false}
         events={events.map((item) => ({

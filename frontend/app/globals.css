@@ -109,6 +109,12 @@
 .calendar-event{height:100%;box-sizing:border-box}
 .calendar-event-time{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .calendar-body .fc-timegrid-event .fc-event-main{overflow:hidden}
+/* A short event has room for one line, so its title and time sit side by side. */
+.calendar-body .fc-timegrid-event-short .calendar-event{flex-direction:row;align-items:center;gap:6px;padding-block:0}
+.calendar-body .fc-timegrid-event-short .calendar-event-time{flex-shrink:0}
+/* Clicking an event focuses it; only the keyboard gets a focus ring, in the calendar's colours. */
+.calendar-body .fc-event:focus{outline:none;box-shadow:none;--fc-event-selected-overlay-color:transparent}
+.calendar-body .fc-event:focus-visible{outline:2px solid #9aa98e;outline-offset:1px}
 /* When the window narrows, the chat keeps room to read and the calendar gives way, down to its minimum. */
 @media(min-width:761px){.chat-panel{min-width:380px}.calendar-panel.is-sized{max-width:60vw}}
 /* Messages for failed actions, in the corner, above everything. */
@@ -121,3 +127,5 @@
 .load-error button{margin-left:6px;border:0;background:transparent;color:#6b3a30;font-weight:600;text-decoration:underline;cursor:pointer;padding:0;font-size:inherit}
 @media(max-width:760px){.toasts{left:20px;right:20px;bottom:90px;max-width:none}}
 @media(prefers-reduced-motion:reduce){.toast{animation:none}}
+/* The calendar lies on the chat like a sheet of paper: a little lighter, with a soft shadow over its edge. */
+@media(min-width:761px){.calendar-panel{background:#fffefb;box-shadow:-14px 0 28px -20px rgba(55,71,59,.22)}}
