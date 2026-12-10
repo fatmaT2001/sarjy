@@ -9,9 +9,9 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import jwt
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,17 +25,35 @@ from sarjy.data.repositories.events import EventRepository
 from sarjy.data.repositories.google_connections import GoogleConnectionRepository
 from sarjy.data.repositories.messages import MessageRepository
 from sarjy.data.repositories.profiles import ProfileRepository
-from sarjy.data.session import SessionFactory, engine, get_db_session
+from sarjy.data.session import SessionFactory, get_db_session
+from sarjy.errors import Failure, failure_of, is_rate_limited
 from sarjy.voice import create_voice_token
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("sarjy")
 
 app = FastAPI(title="Sarjy API", version="0.1.0")
+
+BUSY = "Sarjy is getting too many requests right now. Please try again in a minute."
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, error: Exception) -> JSONResponse:
+    """Every error no route expected: logged with its request, answered with a plain message."""
+    if is_rate_limited(error):
+        logger.warning("%s %s: rate limited: %s", request.method, request.url.path, error)
+        return JSONResponse(status_code=429, content={"detail": BUSY})
+    logger.exception("%s %s failed", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500, content={"detail": "Something went wrong on our side. Please try again."}
+    )
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_url],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -81,10 +99,6 @@ async def with_heartbeats(events: AsyncIterator[dict]) -> AsyncIterator[dict]:
 
 class ConversationCreate(BaseModel):
     title: str = Field(default="New conversation", min_length=1, max_length=160)
-
-
-class ConversationUpdate(BaseModel):
-    title: str = Field(min_length=1, max_length=160)
 
 
 class MessageCreate(BaseModel):
@@ -159,16 +173,6 @@ def serialize_event(event) -> dict:
     }
 
 
-@app.get("/api/health")
-async def health() -> dict[str, str]:
-    try:
-        async with engine.connect() as connection:
-            await connection.exec_driver_sql("select 1")
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Database unavailable") from exc
-    return {"status": "ok", "database": "ok"}
-
-
 @app.get("/api/conversations")
 async def list_conversations(user_id: CurrentUser, session: DatabaseSession) -> list[dict]:
     conversations = await conversation_repository.list_for_user(session, user_id)
@@ -180,21 +184,6 @@ async def create_conversation(
     payload: ConversationCreate, user_id: CurrentUser, session: DatabaseSession
 ) -> dict:
     conversation = await conversation_repository.create(session, user_id, payload.title)
-    return serialize_conversation(conversation)
-
-
-@app.patch("/api/conversations/{conversation_id}")
-async def update_conversation(
-    conversation_id: UUID,
-    payload: ConversationUpdate,
-    user_id: CurrentUser,
-    session: DatabaseSession,
-) -> dict:
-    conversation = await conversation_repository.update_title(
-        session, conversation_id, user_id, payload.title
-    )
-    if conversation is None:
-        raise HTTPException(status_code=404, detail="Conversation not found")
     return serialize_conversation(conversation)
 
 
@@ -271,9 +260,13 @@ async def send_message(
         try:
             async for event in with_heartbeats(run()):
                 yield json.dumps(event) + "\n"
-        except Exception:
-            logger.exception("typed reply failed")
-            yield json.dumps({"type": "error"}) + "\n"
+        except Exception as error:
+            failure = failure_of(error)
+            if failure is Failure.RATE_LIMITED:
+                logger.warning("typed reply: every model is rate limited: %s", error)
+            else:
+                logger.exception("typed reply failed")
+            yield json.dumps({"type": "error", "reason": failure}) + "\n"
             return
         yield json.dumps({"type": "done"}) + "\n"
 

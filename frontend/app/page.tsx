@@ -6,13 +6,14 @@ import { Room } from "livekit-client";
 import { AudioLines, CalendarDays, Menu, Mic, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plus, Send, X } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
-import { api, streamEvents, type Conversation, type Message } from "@/lib/api";
+import { api, describeError, streamEvents, type Conversation, type Message } from "@/lib/api";
 import { messageTime } from "@/lib/time";
 import { signOut } from "./auth/actions";
 import { CalendarPanel, CalendarUpdates } from "./calendar";
 import { SarjyAvatar } from "./sarjy-avatar";
 import { Skeleton } from "./skeleton";
 import { SubmitButton } from "./submit-button";
+import { useToast } from "./toast";
 import { LiveTranscript, VoiceControls, type CallLine, type TypedLine, type VoiceConnection } from "./voice";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -48,7 +49,10 @@ export default function Home() {
   const [voice, setVoice] = useState<VoiceConnection | null>(null);
   const [typedInCall, setTypedInCall] = useState<TypedLine[]>([]);
   const [room] = useState(() => new Room());
-  const [error, setError] = useState("");
+  const notify = useToast();
+  const [conversationsFailed, setConversationsFailed] = useState(false);
+  // The conversation that failed to open, shown with a way to try again.
+  const [openFailed, setOpenFailed] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // undefined while the session loads, null when there is none.
   const [user, setUser] = useState<User | null | undefined>(undefined);
@@ -99,13 +103,13 @@ export default function Home() {
       setUser(session?.user ?? null);
       setAvatarFailed(false);
     });
-    api<Conversation[]>("/api/conversations").then(setConversations).catch(() => setError("Could not load your conversations.")).finally(() => setConversationsLoaded(true));
-    // Sarjy reads and writes times in this timezone.
-    api("/api/profile/timezone", { method: "PUT", body: JSON.stringify({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }).catch(() => {});
+    loadConversations();
+    // Sarjy reads and writes times in this timezone; the last one saved still works if this fails.
+    api("/api/profile/timezone", { method: "PUT", body: JSON.stringify({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }).catch((error) => console.error("saving the timezone failed", error));
     // Google sends the user back here after connecting the calendar.
     const google = new URLSearchParams(window.location.search).get("google");
     if (google) {
-      if (google === "failed") setError("Couldn’t connect Google Calendar. Please try again.");
+      if (google === "failed") notify("Couldn’t connect Google Calendar. Please try again.");
       window.history.replaceState(null, "", window.location.pathname);
     }
     return () => subscription.unsubscribe();
@@ -124,6 +128,12 @@ export default function Home() {
   const displayName = user?.is_anonymous ? "Guest" : userMetadata.full_name || userMetadata.name || user?.email?.split("@")[0] || "Your account";
   const avatarUrl = userMetadata.avatar_url || userMetadata.picture;
   const initials = displayName.slice(0, 1).toLocaleUpperCase();
+
+  function loadConversations() {
+    setConversationsFailed(false);
+    setConversationsLoaded(false);
+    api<Conversation[]>("/api/conversations").then(setConversations).catch(() => setConversationsFailed(true)).finally(() => setConversationsLoaded(true));
+  }
 
   function upsertConversation(conversation: Conversation) {
     setConversations((items) => [conversation, ...items.filter((item) => item.id !== conversation.id)]);
@@ -145,13 +155,14 @@ export default function Home() {
     setActiveId(id);
     setMessages([]);
     setLoading(true);
+    setOpenFailed(null);
     setSidebarOpen(false);
     try {
       const loaded = await api<Message[]>(`/api/conversations/${id}/messages`);
       // A later click wins: drop the answer if another conversation was opened meanwhile.
       if (openingRef.current === id) setMessages(loaded);
     } catch {
-      if (openingRef.current === id) setError("Couldn’t open this conversation. Please try again.");
+      if (openingRef.current === id) setOpenFailed(id);
     } finally {
       if (openingRef.current === id) setLoading(false);
     }
@@ -163,6 +174,7 @@ export default function Home() {
     setActiveId(null);
     setMessages([]);
     setLoading(false);
+    setOpenFailed(null);
     setSidebarOpen(false);
     setWelcomeKey((key) => key + 1);
     composerRef.current?.focus();
@@ -186,9 +198,13 @@ export default function Home() {
   async function deleteConversation(id: string) {
     setConversationMenuId(null);
     await whileBusy(`delete:${id}`, async () => {
-      await api(`/api/conversations/${id}`, { method: "DELETE" });
-      setConversations((items) => items.filter((item) => item.id !== id));
-      if (activeId === id) startNewConversation();
+      try {
+        await api(`/api/conversations/${id}`, { method: "DELETE" });
+        setConversations((items) => items.filter((item) => item.id !== id));
+        if (activeId === id) startNewConversation();
+      } catch (error) {
+        notify(describeError(error, "Couldn’t delete the conversation."));
+      }
     });
   }
 
@@ -204,13 +220,14 @@ export default function Home() {
     }
     setSending(true);
     setStatus("Thinking…");
-    setError("");
     const pending: Message = { id: "pending", role: "user", content: text, created_at: new Date().toISOString(), key: crypto.randomUUID() };
     const replyKey = crypto.randomUUID();
     let typing: ReturnType<typeof setInterval> | undefined;
     setMessages((items) => [...items, pending]);
+    let failure = "Couldn’t start a new conversation.";
     try {
       const id = await ensureConversation();
+      failure = "Sarjy couldn’t answer just now.";
       let answer = "";
       let shown = 0;
       let streaming = true;
@@ -249,13 +266,12 @@ export default function Home() {
       });
       streaming = false;
       await allTyped;
-      const saved = await api<Message[]>(`/api/conversations/${id}/messages`);
-      setMessages((items) => saved.map((message, index) => ({ ...message, key: items[index]?.key ?? message.id })));
-      await refreshTitle(id, saved.length);
-    } catch {
+      // The reply is saved; reloading it and the title are extras, so their failures stay quiet.
+      syncSaved(id);
+    } catch (error) {
       setMessages((items) => items.filter((item) => item !== pending && item.id !== "reply"));
       setDraft(text);
-      setError("Sarjy couldn’t answer just now. Please try again.");
+      notify(describeError(error, failure));
     } finally {
       clearInterval(typing);
       setSending(false);
@@ -263,15 +279,25 @@ export default function Home() {
     }
   }
 
+  /** Swaps the shown messages for their saved copies in place, then updates the title. */
+  async function syncSaved(id: string) {
+    try {
+      const saved = await api<Message[]>(`/api/conversations/${id}/messages`);
+      setMessages((items) => saved.map((message, index) => ({ ...message, key: items[index]?.key ?? message.id })));
+      await refreshTitle(id, saved.length);
+    } catch (error) {
+      console.error("refreshing the conversation failed", error);
+    }
+  }
+
   async function startCall() {
-    setError("");
     await whileBusy("call", async () => {
       try {
         const id = await ensureConversation();
         setTypedInCall([]);
         setVoice(await api<VoiceConnection>(`/api/conversations/${id}/voice`, { method: "POST" }));
-      } catch {
-        setError("Couldn’t start the voice conversation. Please try again.");
+      } catch (error) {
+        notify(describeError(error, "Couldn’t start the voice conversation."));
       }
     });
   }
@@ -287,9 +313,7 @@ export default function Home() {
     await whileBusy("call", async () => {
       // Give the agent a moment to save the last turn.
       await new Promise((resolve) => setTimeout(resolve, 1500));
-      const saved = await api<Message[]>(`/api/conversations/${activeId}/messages`);
-      setMessages((items) => saved.map((message, index) => ({ ...message, key: items[index]?.key ?? message.id })));
-      await refreshTitle(activeId, saved.length);
+      await syncSaved(activeId);
     });
   }
 
@@ -299,15 +323,19 @@ export default function Home() {
     setAccountMenuOpen(false);
     try {
       setMemory((await api<{ long_term_memory: string }>("/api/memory")).long_term_memory);
-    } catch {
+    } catch (error) {
       setMemoryOpen(false);
-      setError("Couldn’t load what Sarjy remembers. Please try again.");
+      notify(describeError(error, "Couldn’t load what Sarjy remembers."));
     }
   }
 
   async function clearMemory() {
     await whileBusy("clear-memory", async () => {
-      setMemory((await api<{ long_term_memory: string }>("/api/memory", { method: "PUT", body: JSON.stringify({ long_term_memory: "" }) })).long_term_memory);
+      try {
+        setMemory((await api<{ long_term_memory: string }>("/api/memory", { method: "PUT", body: JSON.stringify({ long_term_memory: "" }) })).long_term_memory);
+      } catch (error) {
+        notify(describeError(error, "Couldn’t clear the memory."));
+      }
     });
   }
 
@@ -329,7 +357,7 @@ export default function Home() {
       <div className="brand-row"><a className="brand" href="#"><SarjyAvatar size={30} /> sarjy<span className="brand-period">.</span></a><button className="icon-button mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={18} /></button><button className="icon-button sidebar-collapse" onClick={() => setSidebarCollapsed(true)} aria-label="Hide conversations" title="Hide conversations"><PanelLeftClose size={18} /></button></div>
       <button className="new-chat" onClick={startNewConversation} disabled={voice !== null}><Plus size={17} /> New conversation</button>
       <div className="history-label">CONVERSATIONS</div>
-      <div className="conversation-list">{!conversationsLoaded && <div role="status" aria-label="Loading conversations">{[0, 1, 2, 3].map((row) => <Skeleton key={row} className="skeleton-conversation" />)}</div>}{conversations.map((item, index) => <div key={item.id} className="conversation-group">
+      <div className="conversation-list">{conversationsFailed && <p className="load-error" role="alert">Couldn’t load your conversations.<button onClick={loadConversations}>Try again</button></p>}{!conversationsLoaded && <div role="status" aria-label="Loading conversations">{[0, 1, 2, 3].map((row) => <Skeleton key={row} className="skeleton-conversation" />)}</div>}{conversations.map((item, index) => <div key={item.id} className="conversation-group">
         {(index === 0 || dateGroup(conversations[index - 1].updated_at) !== dateGroup(item.updated_at)) && <div className="history-date">{dateGroup(item.updated_at)}</div>}
         <div className="conversation-menu-wrap">
           <button className={`conversation-item ${activeId === item.id ? "conversation-active" : ""}`} aria-busy={busy === `delete:${item.id}`} onClick={() => openConversation(item.id)}><span className="conversation-title">{item.title}</span><MoreHorizontal size={16} className="conversation-more" onClick={(event) => { event.stopPropagation(); setConversationMenuId(conversationMenuId === item.id ? null : item.id); }} /></button>
@@ -343,8 +371,8 @@ export default function Home() {
       <section className="chat-panel">
         <header className="topbar"><div className="topbar-start"><button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={19} /></button>{sidebarCollapsed && <button className="icon-button sidebar-expand" onClick={() => setSidebarCollapsed(false)} aria-label="Show conversations" title="Show conversations"><PanelLeftOpen size={18} /></button>}<div className="topbar-title">{activeTitle}</div></div><button className="icon-button" onClick={() => setCalendarToggled((toggled) => !toggled)} aria-label="Show or hide the calendar" title="Show or hide the calendar"><CalendarDays size={18} /></button></header>
 
-        <div className={`conversation-view ${hasMessages || loading ? "has-messages" : ""}`}>
-          {loading ? <div className="messages-wrap" role="status" aria-label="Loading conversation"><Skeleton className="skeleton-user" /><Skeleton className="skeleton-assistant" /><Skeleton className="skeleton-user" /><Skeleton className="skeleton-assistant" /></div> : !hasMessages ? <div className="welcome" key={welcomeKey}>
+        <div className={`conversation-view ${hasMessages || loading || openFailed ? "has-messages" : ""}`}>
+          {openFailed ? <div className="messages-wrap"><p className="load-error" role="alert">Couldn’t open this conversation.<button onClick={() => openConversation(openFailed)}>Try again</button></p></div> : loading ? <div className="messages-wrap" role="status" aria-label="Loading conversation"><Skeleton className="skeleton-user" /><Skeleton className="skeleton-assistant" /><Skeleton className="skeleton-user" /><Skeleton className="skeleton-assistant" /></div> : !hasMessages ? <div className="welcome" key={welcomeKey}>
             <div className="welcome-avatar"><SarjyAvatar size={88} /></div>
             <div className="eyebrow"><span className="eyebrow-line" /> PLAN WITH SARJY <span className="eyebrow-line" /></div>
             <h1>Where would you<br />like to <em>begin?</em></h1>
@@ -359,7 +387,6 @@ export default function Home() {
         </div>
 
         <div className="composer-area">
-          {error && <div className="chat-error">{error}</div>}
           {voice ? <VoiceControls onEnd={() => room.disconnect()} /> : <div className="voice-card"><SarjyAvatar size={44} /><div className="voice-card-copy"><div className="voice-card-title">Talk it out<span className="live-indicator" /></div><p>Sometimes it’s easier to say it out loud.</p></div><button className="mic-button" aria-busy={busy === "call"} onClick={startCall} aria-label="Start voice conversation"><Mic size={19} /></button><div className="audio-mark" aria-hidden="true"><AudioLines size={19} /></div></div>}
           <form className="composer" onSubmit={sendMessage}><textarea ref={composerRef} dir="auto" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(event); } }} placeholder="Add an event, plan your week, ask what’s coming up..." rows={1} /><div className="composer-actions"><span className="composer-hint">Sarjy keeps your calendar</span><button type="submit" className="send-button" disabled={!draft.trim() || sending} aria-label="Send message"><Send size={16} /></button></div></form>
           <div className="composer-footnote"><span>Made for the in-between moments <span className="footnote-sparkle">✳</span></span></div>

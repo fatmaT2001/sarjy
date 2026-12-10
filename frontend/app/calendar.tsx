@@ -7,8 +7,9 @@ import timeGridPlugin from "@fullcalendar/timegrid";
 import type { EventContentArg } from "@fullcalendar/core";
 import { useDataChannel } from "@livekit/components-react";
 import { Check, ChevronLeft, ChevronRight, Circle, CircleCheck, X } from "lucide-react";
-import { api, type CalendarEvent } from "@/lib/api";
+import { api, describeError, type CalendarEvent } from "@/lib/api";
 import { Skeleton } from "./skeleton";
+import { useToast } from "./toast";
 
 const views = [["timeGridDay", "Day"], ["timeGridWeek", "Week"], ["dayGridMonth", "Month"]] as const;
 
@@ -76,20 +77,29 @@ export function CalendarPanel({ version, onClose, width, onResize }: { version: 
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
   const shownVersion = useRef(version);
   const shownEvents = useRef<CalendarEvent[]>([]);
-  const [google, setGoogle] = useState<boolean | null>(null);
+  const notify = useToast();
+  // null while it loads.
+  const [google, setGoogle] = useState<boolean | "failed" | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [eventsFailed, setEventsFailed] = useState(false);
+  // Goes up when the user asks to load the events again after a failure.
+  const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => {
-    api<{ connected: boolean }>("/api/google").then(({ connected }) => setGoogle(connected)).catch(() => setGoogle(false));
-  }, []);
+  function checkGoogle() {
+    setGoogle(null);
+    api<{ connected: boolean }>("/api/google").then(({ connected }) => setGoogle(connected)).catch(() => setGoogle("failed"));
+  }
+
+  useEffect(checkGoogle, []);
 
   async function connectGoogle() {
     setGoogleBusy(true);
     try {
       const { url } = await api<{ url: string }>("/api/google/connect", { method: "POST" });
       window.location.href = url;
-    } catch {
+    } catch (error) {
       setGoogleBusy(false);
+      notify(describeError(error, "Couldn’t open Google to connect your calendar."));
     }
   }
 
@@ -99,6 +109,8 @@ export function CalendarPanel({ version, onClose, width, onResize }: { version: 
     try {
       await api("/api/google", { method: "DELETE" });
       setGoogle(false);
+    } catch (error) {
+      notify(describeError(error, "Couldn’t disconnect Google Calendar."));
     } finally {
       setGoogleBusy(false);
     }
@@ -120,10 +132,15 @@ export function CalendarPanel({ version, onClose, width, onResize }: { version: 
       shownVersion.current = version;
       shownEvents.current = items;
       setEvents(items);
+      setEventsFailed(false);
       setLoadedRange(key);
-    }).catch(() => { if (current) setLoadedRange(key); });
+    }).catch(() => {
+      if (!current) return;
+      setEventsFailed(true);
+      setLoadedRange(key);
+    });
     return () => { current = false; };
-  }, [range, version]);
+  }, [range, version, attempt]);
 
   useEffect(() => {
     if (!glowing.size) return;
@@ -161,11 +178,14 @@ export function CalendarPanel({ version, onClose, width, onResize }: { version: 
       <button className="icon-button calendar-close" onClick={onClose} aria-label="Back to chat"><X size={18} /></button>
     </header>
     <div className="google-bar">
-      {google === null ? <Skeleton className="skeleton-pill" /> : google
+      {google === null ? <Skeleton className="skeleton-pill" /> : google === "failed"
+        ? <p className="load-error" role="alert">Couldn’t check Google Calendar.<button onClick={checkGoogle}>Try again</button></p>
+        : google
         ? <button className="google-sync is-connected" onClick={disconnectGoogle} disabled={googleBusy} title="Disconnect Google Calendar"><Check size={13} /> Synced with Google Calendar</button>
         : <button className="google-sync" onClick={connectGoogle} disabled={googleBusy}>{googleBusy ? "Opening Google…" : "Connect Google Calendar"}</button>}
     </div>
-    {!loading && !events.length && <p className="calendar-empty">Nothing here yet. Ask Sarjy to plan your week.</p>}
+    {eventsFailed && <p className="load-error" role="alert">Couldn’t load your calendar.<button onClick={() => { setLoadedRange(""); setAttempt((count) => count + 1); }}>Try again</button></p>}
+    {!loading && !eventsFailed && !events.length && <p className="calendar-empty">Nothing here yet. Ask Sarjy to plan your week.</p>}
     <div ref={bodyRef} className={`calendar-body ${loading ? "is-loading" : ""}`} aria-busy={loading}>
       <FullCalendar
         ref={calendarRef}

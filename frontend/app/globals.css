@@ -111,3 +111,13 @@
 .calendar-body .fc-timegrid-event .fc-event-main{overflow:hidden}
 /* When the window narrows, the chat keeps room to read and the calendar gives way, down to its minimum. */
 @media(min-width:761px){.chat-panel{min-width:380px}.calendar-panel.is-sized{max-width:60vw}}
+/* Messages for failed actions, in the corner, above everything. */
+.toasts{position:fixed;right:20px;bottom:20px;z-index:60;display:flex;flex-direction:column;gap:8px;max-width:min(380px,calc(100vw - 40px));pointer-events:none}
+.toast{display:flex;align-items:flex-start;gap:10px;padding:11px 12px 11px 14px;border-radius:9px;background:#f8eae5;color:#8a4f43;border:1px solid #efd6cd;box-shadow:0 8px 24px #20261b1f;font-size:12.5px;line-height:1.5;pointer-events:auto;animation:rise .2s ease-out}
+.toast span{flex:1}
+.toast-close{border:0;background:transparent;color:inherit;opacity:.6;cursor:pointer;padding:2px;display:grid;place-items:center}
+.toast-close:hover{opacity:1}
+.load-error{margin:12px 10px;padding:10px 12px;border-radius:8px;background:#f8eae5;color:#8a4f43;font-size:12px;line-height:1.5}
+.load-error button{margin-left:6px;border:0;background:transparent;color:#6b3a30;font-weight:600;text-decoration:underline;cursor:pointer;padding:0;font-size:inherit}
+@media(max-width:760px){.toasts{left:20px;right:20px;bottom:90px;max-width:none}}
+@media(prefers-reduced-motion:reduce){.toast{animation:none}}

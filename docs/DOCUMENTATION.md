@@ -370,6 +370,13 @@ The typed answer streams as one JSON object per line:
 | `heartbeat` | Sent after 5 s of quiet, so the browser can tell a long tool from a dead connection |
 | `done`, `error` | The run finished, or failed |
 
+**Errors and rate limits.** Every model that fails is logged with its name, including the ones a
+fallback recovers from, and a rate limit is logged as such. Unexpected errors in any route are
+logged with the request and answered with a plain JSON message (429 for a rate limit, 500
+otherwise). A typed reply that fails sends `error` with a reason (`rate_limited` or `failed`); during
+a call, Sarjy says a short apology (in English) instead of going silent, and speech-to-
+text, voice and model failures are logged by the worker.
+
 Text written before and after a tool call is split by a line break, so two thoughts never run
 together. The browser shows "taking longer than usual" after 10 s without progress and gives up
 after 30 s without any event.
@@ -437,16 +444,17 @@ timeline.
 
 ## 10. API reference
 
-All routes are under `/api` and need `Authorization: Bearer <Supabase access token>`, except the
-health check and Google's callback. The token is checked locally against Supabase's published keys
+The full reference, with request and response examples for every route and how the tokens work,
+is in [`API.md`](API.md).
+
+All routes are under `/api` and need `Authorization: Bearer <Supabase access token>`, except
+Google's callback. The token is checked locally against Supabase's published keys
 (cached for a day), so no request waits on Supabase Auth.
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/health` | API and database check |
 | `GET /api/conversations` | The user's conversations, newest first |
 | `POST /api/conversations` | Create a conversation |
-| `PATCH /api/conversations/{id}` | Rename |
 | `DELETE /api/conversations/{id}` | Delete, with its messages |
 | `GET /api/conversations/{id}/messages` | The messages |
 | `POST /api/conversations/{id}/messages` | Send a typed message; streams the answer as JSON lines |
@@ -481,6 +489,12 @@ chat in the middle, the calendar on the right.
   calendar's edge to resize it (340 px to 60% of the window). The choices are remembered.
 - **Phone.** The conversation list slides in; the calendar opens full screen from the top bar.
 - **Voice.** A call button, mute, end, and a live transcript during the call.
+- **Errors are always shown.** An action that fails (send, start a call, delete, clear memory,
+  connect Google) shows a short message in the corner. Content that fails to load (conversations,
+  a conversation, the calendar, Google's status) shows a message in its place with **Try again**.
+  A rate limit from any provider gets its own message ("too many requests, try again in a
+  minute"). Saving the title or reloading saved messages after a reply never turns a good reply
+  into a failure.
 - **Accessibility.** Animations stop when the system asks for reduced motion; the resize handle
   works with the keyboard.
 

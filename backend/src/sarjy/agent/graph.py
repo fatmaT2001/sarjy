@@ -13,7 +13,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, Huma
 from sqlalchemy.exc import DBAPIError
 
 from sarjy.agent.context import SarjyContext
-from sarjy.agent.middleware import load_memory, monitor_tool, sarjy_prompt
+from sarjy.agent.middleware import load_memory, log_model_errors, monitor_tool, sarjy_prompt
 from sarjy.agent.models import chat_model, gemini, groq, muse
 from sarjy.agent.tools import add_events, change_events, list_events, remove_events, update_memory
 
@@ -35,6 +35,7 @@ def build_graph(model: BaseChatModel, fallbacks: Sequence[BaseChatModel] = (groq
                 initial_delay=1.0,
             ),
             *([ModelFallbackMiddleware(*fallbacks)] if fallbacks else []),
+            log_model_errors,
         ],
     )
 

@@ -1,11 +1,18 @@
 """Middleware for Sarjy's agent: load the user's memory before the run, build the prompt for
-each model call, and log tool calls."""
+each model call, and log tool calls and model failures."""
 
 import logging
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
-from langchain.agents.middleware import ModelRequest, before_agent, dynamic_prompt, wrap_tool_call
+from langchain.agents.middleware import (
+    ModelRequest,
+    ModelResponse,
+    before_agent,
+    dynamic_prompt,
+    wrap_model_call,
+    wrap_tool_call,
+)
 from langchain.tools.tool_node import ToolCallRequest
 from langchain_core.messages import ToolMessage
 from langgraph.runtime import Runtime
@@ -16,6 +23,7 @@ from sarjy.agent.prompt import build_prompt
 from sarjy.agent.state import SarjyState
 from sarjy.data.repositories.profiles import ProfileRepository
 from sarjy.data.session import SessionFactory
+from sarjy.errors import is_rate_limited
 
 logger = logging.getLogger(__name__)
 
@@ -57,3 +65,19 @@ async def monitor_tool(
         raise
     logger.info("[tool] %s done", name)
     return result
+
+
+@wrap_model_call
+async def log_model_errors(
+    request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
+) -> ModelResponse:
+    # Inside the fallback, so every model that fails is logged, even when the next one answers.
+    try:
+        return await handler(request)
+    except Exception as error:
+        model = getattr(request.model, "model_name", None) or getattr(request.model, "model", "")
+        if is_rate_limited(error):
+            logger.warning("[model] %s is rate limited: %s", model, error)
+        else:
+            logger.exception("[model] %s failed", model)
+        raise

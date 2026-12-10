@@ -7,6 +7,7 @@ it is committed, so typed chat and later calls pick up where the call ended.
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import AsyncIterator
 from typing import Any
@@ -18,6 +19,7 @@ from livekit.agents import (
     AgentSession,
     ChatContext,
     ConversationItemAddedEvent,
+    ErrorEvent,
     JobContext,
     JobProcess,
     TurnHandlingOptions,
@@ -40,7 +42,10 @@ from sarjy.data.repositories.google_connections import GoogleConnectionRepositor
 from sarjy.data.repositories.messages import MessageRepository
 from sarjy.data.repositories.profiles import ProfileRepository
 from sarjy.data.session import SessionFactory
+from sarjy.errors import Failure, failure_of, is_rate_limited
 from sarjy.voice import AGENT_NAME
+
+logger = logging.getLogger("sarjy.voice")
 
 conversation_repository = ConversationRepository()
 google_connection_repository = GoogleConnectionRepository()
@@ -48,6 +53,12 @@ message_repository = MessageRepository()
 profile_repository = ProfileRepository()
 
 ARABIC = re.compile(r"[؀-ۿ]")
+
+# What Sarjy says when no model can answer.
+SORRY = {
+    Failure.RATE_LIMITED: "I'm getting a lot of requests right now. Give me a minute, then ask me again.",
+    Failure.FAILED: "Sorry, something went wrong on my side. Could you say that again?",
+}
 
 
 class SarjyAgent(Agent):
@@ -69,8 +80,20 @@ class SarjyAgent(Agent):
             for item in chat_ctx.messages()
             if item.role in ("user", "assistant") and item.text_content
         ]
-        async for text in stream_answer(messages, self.summary, self.context):
-            yield text
+        spoke = False
+        try:
+            async for text in stream_answer(messages, self.summary, self.context):
+                spoke = True
+                yield text
+        except Exception as error:
+            # Said out loud: silence on a call sounds like a dead line.
+            failure = failure_of(error)
+            if failure is Failure.RATE_LIMITED:
+                logger.warning("[voice] every model is rate limited: %s", error)
+            else:
+                logger.exception("[voice] answer failed")
+            if not spoke:
+                yield SORRY[failure]
 
 
 def prewarm(proc: JobProcess) -> None:
@@ -112,6 +135,12 @@ async def sarjy_voice(ctx: JobContext) -> None:
         ),
         turn_handling=TurnHandlingOptions(turn_detection=MultilingualModel()),
     )
+
+    @session.on("error")
+    def _on_error(event: ErrorEvent) -> None:
+        # Speech to text, the voice and the model each report their failures here.
+        kind = "rate limited" if is_rate_limited(event.error) else "failed"
+        logger.error("[voice] %s %s: %s", type(event.source).__name__, kind, event.error)
 
     @session.on("user_input_transcribed")
     def _on_transcript(event: UserInputTranscribedEvent) -> None:
