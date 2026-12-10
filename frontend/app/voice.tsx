@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, type RefObject } from "react";
-import { useLocalParticipant, useTranscriptions, useVoiceAssistant } from "@livekit/components-react";
+import { useEffect, useState, type RefObject } from "react";
+import { useDataChannel, useLocalParticipant, useTranscriptions, useVoiceAssistant } from "@livekit/components-react";
 import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { messageTime } from "@/lib/time";
+import { toolStatus } from "@/lib/tool-status";
 import { SarjyAvatar } from "./sarjy-avatar";
 
 export type VoiceConnection = { url: string; token: string };
@@ -29,8 +30,9 @@ export function VoiceControls({ onEnd }: { onEnd: () => void }) {
 }
 
 /**
- * What has been said and typed in the current call, until the saved messages replace it. `keep`
- * holds the latest lines, so they can stay on screen after the call ends.
+ * What has been said and typed in the current call, until the saved messages replace it, and
+ * what Sarjy is doing while it thinks. `keep` holds the latest lines, so they can stay on screen
+ * after the call ends.
  */
 export function LiveTranscript({ typed, keep }: { typed: TypedLine[]; keep: RefObject<CallLine[]> }) {
   const lines: CallLine[] = [
@@ -40,7 +42,14 @@ export function LiveTranscript({ typed, keep }: { typed: TypedLine[]; keep: RefO
   useEffect(() => {
     keep.current = lines;
   });
+  const { state } = useVoiceAssistant();
+  // The worker names each tool as it starts, and sends an empty name when it ends.
+  const [tool, setTool] = useState("");
+  useDataChannel("tool", (message) => setTool(new TextDecoder().decode(message.payload)));
+  const status = state === "thinking" ? toolStatus[tool] ?? "Thinking…" : null;
   return <>{lines.map((line, index) => <article key={index} className={`message message-${line.role}`}>
     {line.role === "assistant" ? <><div className="message-avatar"><SarjyAvatar size={30} /></div><div className="message-body"><div className="message-author">Sarjy <time>· {messageTime(line.at)}</time></div><p className="message-text">{line.text}</p></div></> : <div className="user-message"><div className="user-bubble">{line.text}</div><time className="message-time">{messageTime(line.at)}</time></div>}
-  </article>)}</>;
+  </article>)}
+    {status && <article className="message message-assistant status-message"><div className="message-avatar"><SarjyAvatar size={30} /></div><div className="message-body"><div className="message-author">Sarjy</div><p className="status-line" role="status">{status}</p></div></article>}
+  </>;
 }

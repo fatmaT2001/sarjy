@@ -9,7 +9,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 from uuid import UUID
 
@@ -68,6 +68,7 @@ class SarjyAgent(Agent):
         summary: str,
         chat_ctx: ChatContext,
         steps: dict[str, list[dict]],
+        show_tool: Callable[[str], Awaitable[None]],
     ) -> None:
         # The adapter is the session's LLM; llm_node runs the same graph and picks what is spoken.
         super().__init__(
@@ -83,6 +84,7 @@ class SarjyAgent(Agent):
         self.steps = steps
         # The latest answer's, until its reply is added to the chat.
         self.last_steps: list[dict] = []
+        self.show_tool = show_tool
 
     async def llm_node(
         self, chat_ctx: llm.ChatContext, tools: list, model_settings: Any
@@ -104,6 +106,10 @@ class SarjyAgent(Agent):
                 if event["type"] == "text":
                     spoke = True
                     yield event["text"]
+                elif event["type"] == "tool_start":
+                    await self.show_tool(event["name"])
+                elif event["type"] == "tool_end":
+                    await self.show_tool("")
                 elif event["type"] == "steps":
                     self.last_steps = event["steps"]
         except Exception as error:
@@ -150,6 +156,14 @@ async def sarjy_voice(ctx: JobContext) -> None:
         # The page reloads its calendar when this arrives.
         await ctx.room.local_participant.publish_data(b"changed", topic="calendar")
 
+    async def show_tool(name: str) -> None:
+        """Tells the page which tool runs, or that none does, for its status line."""
+        try:
+            await ctx.room.local_participant.publish_data(name.encode(), topic="tool")
+        except Exception:
+            # Only the status line misses it; the answer goes on.
+            logger.exception("[voice] tool status message failed")
+
     agent = SarjyAgent(
         SarjyContext(
             str(user_id),
@@ -162,6 +176,7 @@ async def sarjy_voice(ctx: JobContext) -> None:
         conversation.summary,
         chat_ctx,
         steps,
+        show_tool,
     )
 
     session = AgentSession(

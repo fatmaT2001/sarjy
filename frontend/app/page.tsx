@@ -14,16 +14,11 @@ import { SarjyAvatar } from "./sarjy-avatar";
 import { Skeleton } from "./skeleton";
 import { SubmitButton } from "./submit-button";
 import { useToast } from "./toast";
+import { toolStatus } from "@/lib/tool-status";
 import { LiveTranscript, VoiceControls, type CallLine, type TypedLine, type VoiceConnection } from "./voice";
 
 const DAY = 24 * 60 * 60 * 1000;
 
-// What the status line says while each tool runs.
-const toolStatus: Record<string, string> = {
-  update_memory: "Remembering that…",
-  list_events: "Checking your calendar…",
-  update_calendar: "Updating your calendar…",
-};
 const calendarTools = new Set(["update_calendar"]);
 
 function dateGroup(iso: string) {
@@ -217,7 +212,7 @@ export default function Home() {
       return;
     }
     setSending(true);
-    setStatus("Thinking…");
+    setStatus(activeId ? "Thinking…" : "Starting a new conversation…");
     const pending: Message = { id: "pending", role: "user", content: text, created_at: new Date().toISOString(), key: crypto.randomUUID() };
     const replyKey = crypto.randomUUID();
     let typing: ReturnType<typeof setInterval> | undefined;
@@ -225,6 +220,7 @@ export default function Home() {
     let failure = "Couldn’t start a new conversation.";
     try {
       const id = await ensureConversation();
+      setStatus("Thinking…");
       failure = "Sarjy couldn’t answer just now.";
       let answer = "";
       let shown = 0;
