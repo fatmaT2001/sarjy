@@ -22,7 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # Only the voice worker needs these; the API deploys without them to stay under Vercel's size limit.
-agent = ["livekit-agents[langchain,silero,turn-detector]>=1.9.0"]
+agent = ["livekit-agents[langchain,silero,turn-detector,speechmatics]>=1.9.0"]
 
 [dependency-groups]
 dev = [

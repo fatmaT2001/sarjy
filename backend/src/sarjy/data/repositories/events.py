@@ -40,12 +40,9 @@ class EventRepository:
         await session.commit()
 
     async def set_google_ids(self, session: AsyncSession, ids: dict[UUID, str]) -> None:
-        # Keeps updated_at: a copy to Google is not a change the calendar should show.
         for event_id, google_id in ids.items():
             await session.execute(
-                update(Event)
-                .where(Event.id == event_id)
-                .values(google_event_id=google_id, updated_at=Event.updated_at)
+                update(Event).where(Event.id == event_id).values(google_event_id=google_id)
             )
         await session.commit()
 

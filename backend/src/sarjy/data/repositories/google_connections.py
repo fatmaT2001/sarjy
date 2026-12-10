@@ -20,9 +20,7 @@ class GoogleConnectionRepository:
         if connection is not None:
             await session.delete(connection)
         await session.execute(
-            update(Event)
-            .where(Event.user_id == user_id)
-            .values(google_event_id=None, updated_at=Event.updated_at)
+            update(Event).where(Event.user_id == user_id).values(google_event_id=None)
         )
         await session.commit()
         return connection

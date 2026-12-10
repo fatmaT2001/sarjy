@@ -32,6 +32,7 @@ from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
 from sarjy.agent.context import SarjyContext
 from sarjy.agent.graph import graph, stream_answer, to_message
+from sarjy.agent.speech import make_stt
 from sarjy.agent.summary import summarize_old_messages
 from sarjy.config import settings
 from sarjy.data.repositories.conversations import ConversationRepository
@@ -102,12 +103,7 @@ async def sarjy_voice(ctx: JobContext) -> None:
 
     session = AgentSession(
         vad=ctx.proc.userdata["vad"],
-        stt=inference.STT(
-            model=settings.stt_model,
-            api_key=settings.livekit_api_key,
-            api_secret=settings.livekit_api_secret,
-            extra_kwargs={"language_codes": ["ar", "en"]},
-        ),
+        stt=make_stt(),
         tts=inference.TTS(
             model=settings.tts_model,
             voice=settings.tts_voice,
@@ -121,7 +117,9 @@ async def sarjy_voice(ctx: JobContext) -> None:
     def _on_transcript(event: UserInputTranscribedEvent) -> None:
         # The voice speaks the language the user just spoke.
         if event.is_final:
-            session.tts.update_options(language="ar" if ARABIC.search(event.transcript) else "en")
+            session.tts.update_options(
+                language=settings.tts_arabic_language if ARABIC.search(event.transcript) else "en"
+            )
 
     # One save at a time keeps the saved order the same as the spoken order.
     save_lock = asyncio.Lock()

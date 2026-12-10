@@ -1,17 +1,40 @@
 # Sarjy
 
-Sarjy is a voice-first assistant web application. The repository is organized around two deployable parts: a frontend and a backend. The backend owns both the application API and the LiveKit/LangGraph agent.
+A bilingual (Arabic and English) planning assistant. Talk or type to it, and it plans your days,
+weeks and months on a calendar beside the chat, which updates live as it works. It remembers you
+across conversations, and can copy your plans to Google Calendar.
+
+**Try it:** https://sarjy-voice-fatma.vercel.app (sign in with Google or email)
+
+- Ask "Plan my week", "Add gym Thursday at 7", or "ضيف درس سواقة يوم الحد الساعة 5".
+- Press the microphone to talk instead of typing.
+- Connecting Google Calendar shows Google's "unverified app" screen: click **Advanced**, then
+  continue.
+
+## Documentation
+
+[`docs/DOCUMENTATION.md`](docs/DOCUMENTATION.md) covers everything: the problem statement,
+architecture, repository layout, database design, agent design, voice pipeline, the Google
+Calendar integration, the API, the frontend, the bilingual deep dive, every decision and
+experiment, testing and evaluation, and deployment.
+
+## Stack
+
+| Part | Technology |
+|---|---|
+| Frontend | Next.js 15, React 19, FullCalendar, LiveKit Components |
+| API | FastAPI, SQLAlchemy (async) |
+| Agent | LangChain `create_agent` (LangGraph); Meta Muse Ember 1.1 with Groq and Gemini fallbacks |
+| Voice | LiveKit Agents on LiveKit Cloud; Gemini speech to text, Cartesia text to speech |
+| Data and sign-in | Supabase (Postgres, Auth) |
+| External API | Google Calendar |
+| Hosting | Vercel (frontend and API), LiveKit Cloud (voice worker) |
 
 ## Repository layout
 
 ```text
-Sarjy/
-  frontend/       Web application
-  backend/        Application API, voice agent, and LangGraph workflows
-  supabase/       Database configuration and migrations
-  docs/           Product and technical design
+frontend/            Next.js app
+backend/             FastAPI API and the LiveKit voice worker (one package, one agent)
+supabase/migrations/ Database schema
+docs/                Documentation
 ```
-
-The agent is a backend component, not a separate top-level application. This keeps authentication, user context, memory, conversation persistence, and agent execution under one backend boundary. Frontend and backend can still be deployed independently.
-
-Product decisions made so far are in [`docs/PRODUCT_PLAN.md`](docs/PRODUCT_PLAN.md). For current implementation status and continuation steps, see [`docs/HANDOFF.md`](docs/HANDOFF.md).
