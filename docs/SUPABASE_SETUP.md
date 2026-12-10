@@ -141,8 +141,9 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 DATABASE_URL=<transaction pooler url>
 SUPABASE_URL=<project url>
-SUPABASE_ANON_KEY=<publishable key>
 ```
+
+The backend checks sign-in tokens with Supabase's public keys, so it needs no key of its own.
 
 **Vercel:** in **Settings**, then **Environment Variables**, add:
 
@@ -152,12 +153,11 @@ SUPABASE_ANON_KEY=<publishable key>
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | the publishable key |
 | `DATABASE_URL` | the transaction pooler URL |
 | `SUPABASE_URL` | the project URL |
-| `SUPABASE_ANON_KEY` | the publishable key |
 
 Do not add `NEXT_PUBLIC_API_URL` on Vercel: there the API is on the same domain. Then go to
 **Deployments**, open the **⋯** menu on the latest one, and click **Redeploy**.
 
 **LiveKit (the voice worker),** from `backend/`:
 ```bash
-lk agent update-secrets --secrets DATABASE_URL=<transaction pooler url> --secrets SUPABASE_URL=<project url> --secrets SUPABASE_ANON_KEY=<publishable key>
+lk agent update-secrets --secrets DATABASE_URL=<transaction pooler url> --secrets SUPABASE_URL=<project url>
 ```

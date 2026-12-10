@@ -25,9 +25,9 @@ experiment, testing and evaluation, and deployment.
 | Frontend | Next.js 15, React 19, FullCalendar, LiveKit Components |
 | API | FastAPI, SQLAlchemy (async) |
 | Agent | LangChain `create_agent` (LangGraph); Meta Muse Ember 1.1 with Groq and Gemini fallbacks |
-| Voice | LiveKit Agents on LiveKit Cloud; Gemini speech to text, Cartesia text to speech |
+| Voice | LiveKit Agents on LiveKit Cloud; Speechmatics speech to text (Arabic and English together), Cartesia text to speech |
 | Data and sign-in | Supabase (Postgres, Auth) |
-| External API | Google Calendar |
+| External API | Google Calendar and Google Tasks |
 | Hosting | Vercel (frontend and API), LiveKit Cloud (voice worker) |
 
 ## Repository layout

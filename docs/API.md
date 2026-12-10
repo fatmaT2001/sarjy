@@ -186,8 +186,9 @@ The conversation's messages, oldest first. Typed and spoken messages are both he
 
 ### `POST /api/conversations/{id}/messages`
 
-Sends a typed message. The backend saves it, runs Sarjy, and **streams the answer** as it is
-written. When the stream ends, the answer is saved too.
+Sends a typed message. The backend saves it, runs Sarjy, and **streams what Sarjy does**: each
+tool as it starts and ends, then the answer. When the stream ends, the answer is saved too, with
+the tool calls behind it, so the next message knows what Sarjy did.
 
 **Request**
 ```json
@@ -199,19 +200,16 @@ written. When the stream ends, the answer is saved too.
 **Response** `200`, `Content-Type: application/x-ndjson`: one JSON object per line, sent as they
 happen.
 ```json
-{"type": "tool_start", "name": "list_events"}
-{"type": "tool_end", "name": "list_events", "ok": true}
-{"type": "tool_start", "name": "add_events"}
-{"type": "tool_end", "name": "add_events", "ok": true}
-{"type": "text", "text": "Added gym on "}
-{"type": "text", "text": "Thursday, 7 to 8 pm."}
+{"type": "tool_start", "name": "update_calendar"}
+{"type": "tool_end", "name": "update_calendar", "ok": true}
+{"type": "text", "text": "Added gym on Thursday, 7 to 8 pm."}
 {"type": "done"}
 ```
 
 | Event | Fields | Meaning |
 |---|---|---|
-| `text` | `text` | The next part of the answer. Join them in order. |
-| `tool_start` | `name` | A tool began: `list_events`, `add_events`, `change_events`, `remove_events` or `update_memory`. |
+| `text` | `text` | The answer. Only the last model call's words are sent: what the model writes before a tool call is not. |
+| `tool_start` | `name` | A tool began: `update_calendar`, `update_memory`, or `list_events` (for days outside the calendar the prompt shows). |
 | `tool_end` | `name`, `ok` | The tool finished. After a successful calendar tool, reload the calendar. |
 | `heartbeat` | | Sent after 5 seconds of quiet, so the connection is known to be alive. |
 | `done` | | The answer is complete. |

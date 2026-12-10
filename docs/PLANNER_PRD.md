@@ -36,7 +36,7 @@ You change the calendar only by asking Sarjy. Clicking an event shows its detail
 
 ## External API: Google Calendar
 
-Sarjy keeps its own calendar, so the product works for every visitor, including guests, with no
+Sarjy keeps its own calendar, so the product works for every user with no Google account or
 setup. Google Calendar is where people already live, so connecting it turns what you planned with
 Sarjy into reminders on your phone. The sync is one way (Sarjy to Google) and opt-in, so nothing
 touches a user's real calendar unless they ask for it.
@@ -53,8 +53,8 @@ already in Google stay there. A failed copy is logged and never fails Sarjy's ow
   answers first, through OpenRouter. Groq `gpt-oss-120b` is the first fallback and Gemini the
   second. Muse Ember was chosen because it passed every calendar eval flow (English, Arabic and a
   mix of both); see the model comparison below.
-- **Voice:** a LiveKit worker on LiveKit Cloud. Speech to text and text to speech come through
-  LiveKit Inference, and both handle Arabic and English.
+- **Voice:** a LiveKit worker on LiveKit Cloud. Speech to text is Speechmatics in its Arabic and
+  English mode; text to speech is Cartesia through LiveKit Inference.
 - **Live updates:** typed chat streams tool events, so the page reloads the calendar when a
   calendar tool finishes. During a call, the worker sends a data message on the room, and the
   page reloads the calendar when it arrives.
@@ -70,18 +70,18 @@ already in Google stay there. A failed copy is logged and never fails Sarjy's ow
 
 ## Agent tools
 
-- `list_events(start_date, end_date)`
-- `add_events([{title, kind, start, end, all_day, notes}, ...])`: a task gives only its day
-- `change_events([{event_id, title, start, end, notes, done}, ...])`: `done` is for tasks only
-- `remove_events([event_id, ...])`
+- `update_calendar(add, change, remove)`: every change for a request in one call. A task gives
+  only its day; `done` is for tasks only.
 - `update_memory(memory)`
+- `list_events(start_date, end_date)`: only for days outside the calendar in the prompt.
 
-The model gives times in the user's local time. The tools convert them to UTC.
+The prompt already shows the calendar from a week ago to a month ahead, with ids, so questions
+need no tool and changes need no read first. The model gives times in the user's local time; the
+tools convert them to UTC.
 
-Each change tool takes a list, so a request with many events ("a check-in every work day") is
-one tool call, not one per event. That saves a model round trip per event, which a voice call
-would otherwise hear as silence. A list is saved all at once: if any item has a problem, nothing
-is saved, and the model fixes it and calls again.
+One call carries every change ("move the dentist, cancel the meeting and add yoga"), because each
+extra call is a model round trip, which a voice call hears as silence. A call is saved all at
+once: if any part has a problem, nothing is saved, and the model fixes it and calls again.
 
 The calendar has no repeating events. Sarjy adds a repeat as copies: two weeks ahead for daily,
 four weeks for weekly. Work days differ by person (Sunday to Thursday in Egypt, Monday to Friday

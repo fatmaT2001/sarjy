@@ -1,12 +1,9 @@
-"""Try a speech-to-text model from the terminal, without deploying.
+"""Hear what the calls' speech-to-text model understands, from the terminal, without deploying.
 
     uv run python evals/speech_check.py console
 
 Speak, and each sentence is shown as the model heard it, and saved to
-evals/results/speech-<model>-<date>.md. The model comes from the same settings as the worker, so
-set them first to try another, for example in PowerShell:
-
-    $env:STT_MODEL="deepgram/nova-3"; $env:STT_LANGUAGE="multi"
+evals/results/speech-speechmatics-<date>.md.
 """
 
 import logging
@@ -23,8 +20,7 @@ from livekit.agents import (
 )
 from livekit.plugins import silero
 
-from sarjy.agent.speech import make_stt
-from sarjy.config import settings
+from sarjy.agent.speech import LANGUAGE, make_stt
 
 logger = logging.getLogger("speech_check")
 server = AgentServer()
@@ -32,11 +28,11 @@ server = AgentServer()
 
 @server.rtc_session()
 async def speech_check(ctx: JobContext) -> None:
-    name = "speechmatics-direct" if settings.speechmatics_api_key else settings.stt_model
-    slug = f"{name}-{settings.stt_language}".replace("/", "-").strip("-")
-    results = Path(__file__).parent / "results" / f"speech-{slug}-{datetime.now():%Y-%m-%d-%H%M}.md"
-    results.write_text(f"# Speech to text: {name} {settings.stt_language}\n\n", encoding="utf-8")
-    logger.warning("Speech to text: %s %s. Saving to %s", name, settings.stt_language, results)
+    results = (
+        Path(__file__).parent / "results" / f"speech-speechmatics-{datetime.now():%Y-%m-%d-%H%M}.md"
+    )
+    results.write_text(f"# Speech to text: Speechmatics {LANGUAGE}\n\n", encoding="utf-8")
+    logger.warning("Speech to text: Speechmatics %s. Saving to %s", LANGUAGE, results)
     # No LLM and no voice: the session only listens.
     session = AgentSession(
         vad=silero.VAD.load(),

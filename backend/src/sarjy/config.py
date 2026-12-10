@@ -4,7 +4,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     database_url: str
     supabase_url: str
-    supabase_anon_key: str
     frontend_url: str = "http://localhost:3000"
     livekit_url: str = ""
     livekit_api_key: str = ""
@@ -15,12 +14,9 @@ class Settings(BaseSettings):
     groq_chat_model: str = "openai/gpt-oss-120b"
     openrouter_api_key: str
     openrouter_chat_model: str = "meta/muse-ember-1.1:free"
-    # Through LiveKit Inference, so the LiveKit keys pay for them. Both handle Arabic and English.
-    # With a Speechmatics key, calls use Speechmatics directly, in Arabic and English together.
+    # Calls hear through Speechmatics; the typed API runs without it.
     speechmatics_api_key: str = ""
-    stt_model: str = "google/gemini-3.5-transcribe-live"
-    # Empty lets the model detect the language. Gemini gets Arabic and English as a hint instead.
-    stt_language: str = ""
+    # The voice comes through LiveKit Inference, so the LiveKit keys pay for it.
     tts_model: str = "cartesia/sonic-3"
     tts_voice: str = "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc"
     # The code the voice uses for an Arabic reply: "ar", or a dialect such as "arz" (Egyptian)
