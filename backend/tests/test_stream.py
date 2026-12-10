@@ -88,7 +88,7 @@ def test_events_report_each_tool_and_the_answer(monkeypatch):
     assert reply == AIMessage("Noted.")
 
 
-def test_text_after_a_tool_starts_a_new_paragraph(monkeypatch):
+def test_only_the_final_answer_is_text(monkeypatch):
     model = ScriptedModel(
         messages=iter(
             [
@@ -106,7 +106,8 @@ def test_text_after_a_tool_starts_a_new_paragraph(monkeypatch):
         collect(agent.stream_events([HumanMessage("hi")], "", SarjyContext("u", "c"), memory=""))
     )
 
-    assert "".join(e["text"] for e in events if e["type"] == "text") == "Got it.\nNoted."
+    # "Got it." came with a tool call, so the status covered it.
+    assert [e["text"] for e in events if e["type"] == "text"] == ["Noted."]
 
 
 def test_quiet_run_gets_heartbeats(monkeypatch):

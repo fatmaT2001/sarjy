@@ -12,7 +12,6 @@ from langchain.agents.middleware import ModelFallbackMiddleware, ToolRetryMiddle
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
-    AIMessageChunk,
     BaseMessage,
     HumanMessage,
     ToolMessage,
@@ -78,38 +77,23 @@ def to_messages(role: str, text: str, steps: list[dict]) -> list[BaseMessage]:
 async def stream_events(
     messages: list[BaseMessage], summary: str, context: SarjyContext, memory: str | None = None
 ) -> AsyncIterator[dict]:
-    """The run as events: the answer's text as the model writes it, each tool's start and end,
-    and last the run's steps, to save with the answer. Without `memory`, the agent reads it
-    itself."""
+    """The run as events: each tool's start and end, then the answer, then the run's steps to
+    save with it. Only the last model call's words are the answer: what the model writes
+    before a tool call is never shown or spoken, the status says what is happening instead.
+    Without `memory`, the agent reads it itself."""
     state = {"messages": messages, "summary": summary}
     if memory is not None:
         state["memory"] = memory
-    wrote, tool_since = False, False
     steps = []
-    async for mode, payload in graph.astream(
-        state, context=context, stream_mode=["messages", "updates"]
-    ):
-        if mode == "messages":
-            chunk, metadata = payload
-            # Only the model's own words, never tool results.
-            if (
-                metadata["langgraph_node"] == "model"
-                and isinstance(chunk, AIMessageChunk)
-                and chunk.text
-            ):
-                # Text before and after a tool are separate thoughts, so they go on separate lines.
-                if wrote and tool_since:
-                    yield {"type": "text", "text": "\n"}
-                wrote, tool_since = True, False
-                yield {"type": "text", "text": chunk.text}
-            continue
-        tool_since = tool_since or "tools" in payload
-        for node, update in payload.items():
-            for message in (update or {}).get("messages", []):
+    async for update in graph.astream(state, context=context, stream_mode="updates"):
+        for node, changes in update.items():
+            for message in (changes or {}).get("messages", []):
                 if node == "model" and message.tool_calls:
                     steps.append(to_step(message))
                     for call in message.tool_calls:
                         yield {"type": "tool_start", "name": call["name"]}
+                elif node == "model" and message.text:
+                    yield {"type": "text", "text": message.text}
                 elif node == "tools":
                     steps.append(to_step(message))
                     # A tool that still fails after its retries comes back as an error message.
