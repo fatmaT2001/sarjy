@@ -42,6 +42,7 @@ class MessageRepository:
         user_id: UUID,
         role: str,
         content: str,
+        steps: list[dict] | None = None,
     ) -> Message | None:
         conversation = await session.scalar(
             select(Conversation).where(
@@ -50,7 +51,9 @@ class MessageRepository:
         )
         if conversation is None:
             return None
-        message = Message(conversation_id=conversation_id, role=role, content=content)
+        message = Message(
+            conversation_id=conversation_id, role=role, content=content, steps=steps or []
+        )
         session.add(message)
         conversation.updated_at = func.now()
         # One commit per message: created_at is the transaction time, so this keeps the order.

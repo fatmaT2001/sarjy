@@ -39,7 +39,9 @@ def test_event_is_described_in_local_time_with_weekday():
         notes="",
         kind="event",
     )
-    assert describe(event, "Africa/Cairo").endswith("| Gym | 2026-12-10 (Thursday) 19:00 to 20:00")
+    assert describe(event, "Africa/Cairo").endswith(
+        "| Gym | 2026-12-10 (Thursday) 19:00 to 2026-12-10 (Thursday) 20:00"
+    )
 
 
 def test_all_day_event_names_its_last_day():
@@ -94,66 +96,99 @@ def run(tool, **args):
     return asyncio.run(tool.coroutine(runtime=RUNTIME, **args))
 
 
-def test_add_events_adds_every_event_in_one_call(calendar):
+def add(*events):
+    return run(tools.update_calendar, add=list(events))
+
+
+def test_adds_every_event_in_one_call(calendar):
     events = [
         tools.NewEvent(title="Check-in", start=f"2026-12-{day}T10:00", end=f"2026-12-{day}T10:10")
         for day in (13, 14, 15)
     ]
-    assert run(tools.add_events, events=events).startswith("Added:")
+    assert add(*events).startswith("Added:")
     assert len(calendar.events) == 3
 
 
-def test_add_events_with_a_bad_time_adds_nothing(calendar):
-    events = [
+def test_a_bad_time_adds_nothing(calendar):
+    result = add(
         tools.NewEvent(title="Gym", start="2026-12-10T19:00"),
         tools.NewEvent(title="Dinner", start="Friday evening"),
-    ]
-    result = run(tools.add_events, events=events)
-    assert result.startswith("Nothing was added") and "Dinner" in result
+    )
+    assert result.startswith("Nothing was saved") and "Dinner" in result
     assert not calendar.events
 
 
-def test_change_events_moves_and_keeps_the_length(calendar):
-    gym = tools.NewEvent(title="Gym", start="2026-12-10T19:00", end="2026-12-10T20:30")
-    run(tools.add_events, events=[gym])
+def test_moving_keeps_the_length(calendar):
+    add(tools.NewEvent(title="Gym", start="2026-12-10T19:00", end="2026-12-10T20:30"))
     (event,) = calendar.events.values()
     move = tools.EventChange(event_id=str(event.id), start="2026-12-11T19:00")
-    run(tools.change_events, changes=[move])
-    assert describe(event, "Africa/Cairo").endswith("2026-12-11 (Friday) 19:00 to 20:30")
+    run(tools.update_calendar, change=[move])
+    assert describe(event, "Africa/Cairo").endswith(
+        "2026-12-11 (Friday) 19:00 to 2026-12-11 (Friday) 20:30"
+    )
 
 
-def test_remove_events_with_an_unknown_id_removes_nothing(calendar):
-    run(tools.add_events, events=[tools.NewEvent(title="Gym", start="2026-12-10T19:00")])
-    (event,) = calendar.events.values()
-    result = run(tools.remove_events, event_ids=[str(event.id), "not-an-id"])
-    assert result.startswith("Nothing was removed")
-    assert len(calendar.events) == 1
+def test_an_unknown_id_saves_nothing(calendar):
+    add(tools.NewEvent(title="Gym", start="2026-12-10T19:00"))
+    (gym,) = calendar.events.values()
+    result = run(
+        tools.update_calendar,
+        add=[tools.NewEvent(title="Yoga", start="2026-12-11T08:00")],
+        remove=[str(gym.id), "not-an-id"],
+    )
+    assert result.startswith("Nothing was saved") and "not-an-id" in result
+    assert list(calendar.events.values()) == [gym]
+
+
+def test_add_change_and_remove_in_one_call(calendar):
+    add(
+        tools.NewEvent(title="Gym", start="2026-12-10T19:00"),
+        tools.NewEvent(title="Meeting", start="2026-12-12T11:00"),
+    )
+    gym, meeting = calendar.events.values()
+    result = run(
+        tools.update_calendar,
+        add=[tools.NewEvent(title="Yoga", start="2026-12-11T08:00")],
+        change=[tools.EventChange(event_id=str(gym.id), start="2026-12-10T20:00")],
+        remove=[str(meeting.id)],
+    )
+    assert "Added:" in result and "Changed:" in result and "Removed: Meeting" in result
+    assert sorted(event.title for event in calendar.events.values()) == ["Gym", "Yoga"]
 
 
 def test_task_covers_its_one_day(calendar):
-    task = tools.NewEvent(title="Renew passport", kind="task", start="2026-12-13T09:00")
-    run(tools.add_events, events=[task])
+    add(tools.NewEvent(title="Renew passport", kind="task", start="2026-12-13T09:00"))
     (event,) = calendar.events.values()
     assert event.kind == "task" and event.all_day and not event.done
     assert (event.starts_at, event.ends_at) == to_utc("2026-12-13", None, True, "Africa/Cairo")
 
 
 def test_marking_a_task_done(calendar):
-    task = tools.NewEvent(title="Renew passport", kind="task", start="2026-12-13")
-    run(tools.add_events, events=[task])
+    add(tools.NewEvent(title="Renew passport", kind="task", start="2026-12-13"))
     (event,) = calendar.events.values()
     result = run(
-        tools.change_events, changes=[tools.EventChange(event_id=str(event.id), done=True)]
+        tools.update_calendar, change=[tools.EventChange(event_id=str(event.id), done=True)]
     )
     assert event.done
-    assert result.endswith("| Renew passport | 2026-12-13 (Sunday), task, done")
+    assert result.endswith(
+        "| Renew passport | 2026-12-13 (Sunday) to 2026-12-13 (Sunday), task, done"
+    )
 
 
 def test_done_on_an_event_changes_nothing(calendar):
-    run(tools.add_events, events=[tools.NewEvent(title="Gym", start="2026-12-10T19:00")])
+    add(tools.NewEvent(title="Gym", start="2026-12-10T19:00"))
     (event,) = calendar.events.values()
     result = run(
-        tools.change_events, changes=[tools.EventChange(event_id=str(event.id), done=True)]
+        tools.update_calendar, change=[tools.EventChange(event_id=str(event.id), done=True)]
     )
-    assert result.startswith("Nothing was changed") and tools.NOT_A_TASK in result
+    assert result.startswith("Nothing was saved") and tools.NOT_A_TASK in result
+    assert not event.done
+
+
+def test_a_change_with_nothing_in_it_saves_nothing(calendar):
+    add(tools.NewEvent(title="Pay the water bill", kind="task", start="2026-12-13"))
+    (event,) = calendar.events.values()
+    # As when the model misspells "done": the schema drops the field.
+    result = run(tools.update_calendar, change=[tools.EventChange(event_id=str(event.id))])
+    assert result.startswith("Nothing was saved") and tools.NOTHING_TO_CHANGE in result
     assert not event.done

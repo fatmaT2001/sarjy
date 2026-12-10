@@ -72,13 +72,20 @@ def test_events_report_each_tool_and_the_answer(monkeypatch):
         collect(agent.stream_events([HumanMessage("hi")], "", SarjyContext("u", "c"), memory=""))
     )
 
-    assert events == [
+    *shown, last = events
+    assert shown == [
         {"type": "tool_start", "name": "remember"},
         {"type": "tool_start", "name": "broken"},
         {"type": "tool_end", "name": "remember", "ok": True},
         {"type": "tool_end", "name": "broken", "ok": False},
         {"type": "text", "text": "Noted."},
     ]
+    # The steps come last, and rebuild before the answer they led to.
+    assert last["type"] == "steps"
+    call, *answers, reply = agent.to_messages("assistant", "Noted.", last["steps"])
+    assert [c["id"] for c in call.tool_calls] == ["1", "2"]
+    assert [(a.tool_call_id, a.status) for a in answers] == [("1", "success"), ("2", "error")]
+    assert reply == AIMessage("Noted.")
 
 
 def test_text_after_a_tool_starts_a_new_paragraph(monkeypatch):

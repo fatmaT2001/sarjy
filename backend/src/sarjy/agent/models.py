@@ -5,6 +5,8 @@ from langchain_openai import ChatOpenAI
 from sarjy.config import settings
 
 # Muse Ember runs the agent: it passed every calendar eval flow, in English, Arabic and a mix.
+# Thinking shares max_tokens with the answer: unlimited, it can use all of it and answer nothing,
+# and it is most of the wait before the first word.
 muse = ChatOpenAI(
     model=settings.openrouter_chat_model,
     api_key=settings.openrouter_api_key,
@@ -12,9 +14,10 @@ muse = ChatOpenAI(
     max_tokens=4096,
     timeout=30,
     max_retries=1,
+    extra_body={"reasoning": {"effort": "low"}},
 )
 # Groq is the fastest to the first word; low reasoning keeps it so.
-# Groq's default limit of 1024 tokens counts the reasoning too, and can cut off a long add_events call.
+# Groq's default limit of 1024 tokens counts the reasoning too, and can cut off a long update_calendar call.
 groq = ChatGroq(
     model=settings.groq_chat_model,
     api_key=settings.groq_api_key,

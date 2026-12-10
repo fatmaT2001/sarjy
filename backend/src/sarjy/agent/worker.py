@@ -33,9 +33,9 @@ from livekit.plugins import langchain, silero
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
 from sarjy.agent.context import SarjyContext
-from sarjy.agent.graph import graph, stream_answer, to_message
+from sarjy.agent.graph import graph, stream_events, to_messages
 from sarjy.agent.speech import make_stt
-from sarjy.agent.summary import summarize_old_messages
+from sarjy.agent.summary import SUMMARIZE_AFTER, summarize_old_messages
 from sarjy.config import settings
 from sarjy.data.repositories.conversations import ConversationRepository
 from sarjy.data.repositories.google_connections import GoogleConnectionRepository
@@ -62,7 +62,13 @@ SORRY = {
 
 
 class SarjyAgent(Agent):
-    def __init__(self, context: SarjyContext, summary: str, chat_ctx: ChatContext) -> None:
+    def __init__(
+        self,
+        context: SarjyContext,
+        summary: str,
+        chat_ctx: ChatContext,
+        steps: dict[str, list[dict]],
+    ) -> None:
         # The adapter is the session's LLM; llm_node runs the same graph and picks what is spoken.
         super().__init__(
             instructions="",  # the agent's middleware writes the prompt
@@ -71,20 +77,35 @@ class SarjyAgent(Agent):
         )
         self.context = context
         self.summary = summary
+        # How many of the call's first messages the summary covers, so they are not sent again.
+        self.summarized = 0
+        # Each reply's tool calls and answers, by its chat item id: LiveKit keeps only the words.
+        self.steps = steps
+        # The latest answer's, until its reply is added to the chat.
+        self.last_steps: list[dict] = []
 
     async def llm_node(
         self, chat_ctx: llm.ChatContext, tools: list, model_settings: Any
     ) -> AsyncIterator[str]:
-        messages = [
-            to_message(item.role, item.text_content)
+        items = [
+            item
             for item in chat_ctx.messages()
             if item.role in ("user", "assistant") and item.text_content
+        ][self.summarized :]
+        messages = [
+            message
+            for item in items
+            for message in to_messages(item.role, item.text_content, self.steps.get(item.id, []))
         ]
+        self.last_steps = []
         spoke = False
         try:
-            async for text in stream_answer(messages, self.summary, self.context):
-                spoke = True
-                yield text
+            async for event in stream_events(messages, self.summary, self.context):
+                if event["type"] == "text":
+                    spoke = True
+                    yield event["text"]
+                elif event["type"] == "steps":
+                    self.last_steps = event["steps"]
         except Exception as error:
             # Said out loud: silence on a call sounds like a dead line.
             failure = failure_of(error)
@@ -121,8 +142,27 @@ async def sarjy_voice(ctx: JobContext) -> None:
         profile = await profile_repository.get_by_id(db, user_id)
         google = await google_connection_repository.get(db, user_id)
     chat_ctx = ChatContext.empty()
+    steps = {}
     for row in rows:
-        chat_ctx.add_message(role=row.role, content=row.content)
+        steps[chat_ctx.add_message(role=row.role, content=row.content).id] = row.steps
+
+    async def calendar_changed() -> None:
+        # The page reloads its calendar when this arrives.
+        await ctx.room.local_participant.publish_data(b"changed", topic="calendar")
+
+    agent = SarjyAgent(
+        SarjyContext(
+            str(user_id),
+            str(conversation_id),
+            channel="voice",
+            timezone=profile.timezone if profile else "UTC",
+            google_connected=google is not None,
+            on_calendar_change=calendar_changed,
+        ),
+        conversation.summary,
+        chat_ctx,
+        steps,
+    )
 
     session = AgentSession(
         vad=ctx.proc.userdata["vad"],
@@ -154,41 +194,51 @@ async def sarjy_voice(ctx: JobContext) -> None:
     save_lock = asyncio.Lock()
     saves: set[asyncio.Task] = set()
 
-    async def save(role: str, content: str) -> None:
+    async def save(role: str, content: str, steps: list[dict]) -> None:
         async with save_lock, SessionFactory() as db:
-            await message_repository.create(db, conversation_id, user_id, role, content)
+            await message_repository.create(db, conversation_id, user_id, role, content, steps)
+
+    # Messages after the summary, and the fold that runs while the call goes on, as typed chat
+    # does after each message, so a long call's turns don't grow slower.
+    unsummarized = len(rows)
+    folding: asyncio.Task | None = None
+
+    async def fold() -> None:
+        nonlocal unsummarized
+        await asyncio.gather(*saves, return_exceptions=True)
+        folded = await summarize_old_messages(conversation_id)
+        if folded:
+            agent.summary, count = folded
+            agent.summarized += count
+            unsummarized -= count
 
     @session.on("conversation_item_added")
     def _on_item(event: ConversationItemAddedEvent) -> None:
+        nonlocal unsummarized, folding
         item = event.item
         if item.type == "message" and item.role in ("user", "assistant") and item.text_content:
-            task = asyncio.create_task(save(item.role, item.text_content))
+            steps = []
+            if item.role == "assistant":
+                steps, agent.last_steps = agent.last_steps, []
+                agent.steps[item.id] = steps
+            task = asyncio.create_task(save(item.role, item.text_content, steps))
             saves.add(task)
             task.add_done_callback(saves.discard)
-
-    async def calendar_changed() -> None:
-        # The page reloads its calendar when this arrives.
-        await ctx.room.local_participant.publish_data(b"changed", topic="calendar")
+            unsummarized += 1
+            running = folding is not None and not folding.done()
+            if item.role == "assistant" and unsummarized > SUMMARIZE_AFTER and not running:
+                folding = asyncio.create_task(fold())
 
     async def finish(_reason: str) -> None:
+        if folding:
+            await asyncio.gather(folding, return_exceptions=True)
         await asyncio.gather(*saves, return_exceptions=True)
         await summarize_old_messages(conversation_id)
 
     ctx.add_shutdown_callback(finish)
 
     await session.start(
-        agent=SarjyAgent(
-            SarjyContext(
-                str(user_id),
-                str(conversation_id),
-                channel="voice",
-                timezone=profile.timezone if profile else "UTC",
-                google_connected=google is not None,
-                on_calendar_change=calendar_changed,
-            ),
-            conversation.summary,
-            chat_ctx,
-        ),
+        agent=agent,
         room=ctx.room,
         room_options=room_io.RoomOptions(delete_room_on_close=True),
     )

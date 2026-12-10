@@ -1,10 +1,12 @@
-"""Runs Sarjy's real agent (model, prompt, tools) through four whole conversations, in English, in
-Arabic, in a mix and with tasks, and checks the calendar and the reply after every message. The
-first three add several events, correct one, change several, remove several and clear a day; the
-last adds tasks next to an event and marks one done. The calendar is kept in memory, so nothing
-touches the database.
+"""Runs Sarjy's real agent (model, prompt, tools) through five whole conversations, in English, in
+Arabic, in a mix, with tasks, and combined, and checks the calendar and the reply after every
+message. The first three add several events, correct one, change several, remove several and clear
+a day; the fourth adds tasks next to an event and marks one done; the last mixes adding, changing,
+removing and marking done in each message, all in one update_calendar call. Every day they use is in the prompt's
+calendar, so a list_events call counts as a problem, as do two update_calendar calls in one
+message. The calendar is kept in memory, so nothing touches the database.
 
-    uv run --native-tls python evals/calendar_cases.py           # all four
+    uv run --native-tls python evals/calendar_cases.py           # all five
     uv run --native-tls python evals/calendar_cases.py arabic    # flows whose name has these words
     uv run --native-tls python evals/calendar_cases.py --model openrouter:google/gemma-4-31b-it:free
 
@@ -30,9 +32,9 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_groq import ChatGroq
 from langchain_openai import ChatOpenAI
 
-from sarjy.agent import tools
+from sarjy.agent import middleware, tools
 from sarjy.agent.context import SarjyContext
-from sarjy.agent.graph import build_graph, graph
+from sarjy.agent.graph import build_graph, graph, to_step
 from sarjy.config import settings
 from sarjy.data.models import Event
 
@@ -97,8 +99,8 @@ def titled(events: list[Event], *words: str) -> list[Event]:
     return [e for e in events if any(w.lower() in e.title.lower() for w in words)]
 
 
-# A seed is (title, day, start, end); start None makes an all-day event.
-Seed = tuple[str, date, str | None, str | None]
+# A seed is (title, day, start, end), with "task" after it for a task; start None makes it all day.
+Seed = tuple[str, date, str | None, str | None] | tuple[str, date, None, None, str]
 
 
 @dataclass
@@ -184,8 +186,8 @@ def check(*parts):
     return run
 
 
-MONDAY, TUESDAY, THURSDAY, FRIDAY, SATURDAY = (weekday_dates(d) for d in (0, 1, 3, 4, 5))
-NEXT_SATURDAY, NEXT_SUNDAY = next_day(5), next_day(6)
+MONDAY, TUESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY = (weekday_dates(d) for d in (0, 1, 3, 4, 5, 6))
+NEXT_THURSDAY, NEXT_SATURDAY, NEXT_SUNDAY = next_day(3), next_day(5), next_day(6)
 TOMORROW = {TODAY + timedelta(days=1)}
 ENGLISH = lambda e, r, p: in_language(r, False, p)
 IN_ARABIC = lambda e, r, p: in_language(r, True, p)
@@ -381,10 +383,55 @@ FLOWS = [
             ),
         ],
     ),
+    Flow(
+        "combined",
+        [
+            Step(
+                "Add gym on Monday at 7pm, move the groceries to Sunday at 10am, "
+                "and cancel the car wash",
+                check(
+                    lambda e, r, p: count(e, 4, p),
+                    lambda e, r, p: one_timed(e, ["gym"], MONDAY, "19:00", "20:00", p),
+                    lambda e, r, p: one_timed(e, ["groceries"], SUNDAY, "10:00", "11:00", p),
+                    lambda e, r, p: none_titled(e, ["car wash"], p),
+                    ENGLISH,
+                ),
+            ),
+            Step(
+                "ضيف درس عربي يوم التلات الساعة ٥ المسا ومشي يوم الجمعة الساعة ٨ الصبح، "
+                "وأخر الجيم للساعة ٨، والغي الغدا مع ماما",
+                check(
+                    lambda e, r, p: count(e, 5, p),
+                    lambda e, r, p: one_timed(e, ["عربي", "arabic"], TUESDAY, "17:00", None, p),
+                    lambda e, r, p: one_timed(e, ["مشي", "walk"], FRIDAY, "08:00", None, p),
+                    lambda e, r, p: one_timed(e, ["gym", "جيم"], MONDAY, "20:00", None, p),
+                    lambda e, r, p: none_titled(e, ["lunch with mom"], p),
+                    IN_ARABIC,
+                ),
+            ),
+            Step(
+                "I paid the electricity bill, add calling Omar as a task on Thursday, "
+                "and drop the walk",
+                check(
+                    lambda e, r, p: count(e, 5, p),
+                    lambda e, r, p: one_task(e, ["electricity"], THURSDAY, True, p),
+                    lambda e, r, p: one_task(e, ["omar", "عمر"], THURSDAY, False, p),
+                    lambda e, r, p: none_titled(e, ["مشي", "walk"], p),
+                    ENGLISH,
+                ),
+            ),
+        ],
+        seed=[
+            ("Groceries", NEXT_SATURDAY, "10:00", "11:00"),
+            ("Car wash", NEXT_SUNDAY, "12:00", "13:00"),
+            ("Lunch with mom", NEXT_SUNDAY, "14:00", "15:00"),
+            ("Pay electricity bill", NEXT_THURSDAY, None, None, "task"),
+        ],
+    ),
 ]
 
 
-def seed_event(calendar: MemoryCalendar, user_id, title, day, start, end) -> None:
+def seed_event(calendar: MemoryCalendar, user_id, title, day, start, end, kind="event") -> None:
     if start is None:
         starts = at(day, "00:00")
         ends = at(day + timedelta(days=1), "00:00")
@@ -398,7 +445,7 @@ def seed_event(calendar: MemoryCalendar, user_id, title, day, start, end) -> Non
         ends_at=ends,
         all_day=start is None,
         notes="",
-        kind="event",
+        kind=kind,
         done=False,
     )
     calendar.events[event.id] = event
@@ -427,6 +474,18 @@ def load_model(name: str):
             max_retries=6,
         )
     raise SystemExit(f"Unknown provider {provider!r}: use groq: or openrouter:")
+
+
+def answer_details(message: AIMessage) -> str:
+    """Which model answered, why it stopped, and the tokens it wrote, thinking included."""
+    meta = message.response_metadata
+    usage = message.usage_metadata or {}
+    thinking = usage.get("output_token_details", {}).get("reasoning", 0)
+    return (
+        f"[{meta.get('model_name', '?')}, finish: {meta.get('finish_reason', '?')}, "
+        f"output tokens: {usage.get('output_tokens', '?')}, thinking: {thinking}, "
+        f"text: {len(message.text)} chars]"
+    )
 
 
 async def run_flow(agent, flow: Flow) -> dict:
@@ -463,21 +522,26 @@ async def run_flow(agent, flow: Flow) -> dict:
         calls = []
         for message in new:
             if isinstance(message, AIMessage):
+                calls.append(answer_details(message))
                 calls += [f"{call['name']}({call['args']})" for call in message.tool_calls]
             elif isinstance(message, ToolMessage):
                 calls.append(f"  -> {message.text[:300]}")
         reply = new[-1].text if new else ""
         events = sorted(calendar.events.values(), key=lambda e: e.starts_at)
         problems = step.check(events, reply)
-        # Each kind of change belongs in one call per message.
-        saved = [m.text.split(":")[0] for m in new if isinstance(m, ToolMessage)]
-        for kind in ("Added", "Changed", "Removed"):
-            if saved.count(kind) > 1:
-                problems.append(f"{saved.count(kind)} separate '{kind}' calls")
+        # Every change belongs in one call, and every day in these flows is in Your calendar.
+        names = [call["name"] for m in new if isinstance(m, AIMessage) for call in m.tool_calls]
+        if names.count("update_calendar") > 1:
+            problems.append(f"{names.count('update_calendar')} separate update_calendar calls")
+        if "list_events" in names:
+            problems.append("called list_events for days in Your calendar")
         steps.append(
             {"step": step, "reply": reply, "calls": calls, "problems": problems, "seconds": seconds}
         )
-        # As in typed chat: only what was said is kept between messages.
+        # As in typed chat: what was said, and the tool calls and answers behind the reply.
+        history += [
+            to_step(m) for m in new if isinstance(m, ToolMessage) or getattr(m, "tool_calls", None)
+        ]
         history.append(AIMessage(reply))
     events = sorted(calendar.events.values(), key=lambda e: e.starts_at)
     return {
@@ -493,12 +557,13 @@ def report(results: list[dict], model: str) -> str:
     total = sum(len(r["flow"].steps) for r in results)
     passed = sum(not s["problems"] for s in all_steps)
     calls = sum(r["model_calls"] for r in results)
+    seconds = sum(s["seconds"] for s in all_steps) / max(1, len(all_steps))
     lines = [
         f"# Calendar flows, {datetime.now(ZONE):%Y-%m-%d %H:%M} ({TIMEZONE}, today {TODAY:%A})",
         "",
         f"Model: {model}",
         "",
-        f"{passed} of {total} messages passed, {calls} model calls.",
+        f"{passed} of {total} messages passed, {calls} model calls, {seconds:.1f} s a message.",
         "",
         "| Flow | Message | Result | Seconds |",
         "|---|---|---|---|",
@@ -525,6 +590,7 @@ async def main() -> None:
     # The Windows console cannot print Arabic otherwise.
     sys.stdout.reconfigure(encoding="utf-8")
     tools.SessionFactory = nullcontext
+    middleware.SessionFactory = nullcontext
     tools.profile_repository.update_memory = no_memory_write
     parser = argparse.ArgumentParser()
     parser.add_argument("words", nargs="*")

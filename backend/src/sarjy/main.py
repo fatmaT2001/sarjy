@@ -221,13 +221,15 @@ async def send_message(
     profile = await profile_repository.get_by_id(session, user_id)
     google = await google_connection_repository.get(session, user_id)
     await message_repository.create(session, conversation_id, user_id, "user", payload.content)
-    messages = [agent.to_message(row.role, row.content) for row in rows]
+    messages = [
+        message for row in rows for message in agent.to_messages(row.role, row.content, row.steps)
+    ]
     messages.append(agent.to_message("user", payload.content))
 
     async def run():
         started = time.perf_counter()
         first_word = None
-        parts = []
+        parts, steps = [], []
         async for event in agent.stream_events(
             messages,
             conversation.summary,
@@ -239,6 +241,9 @@ async def send_message(
             ),
             memory=profile.long_term_memory if profile else "",
         ):
+            if event["type"] == "steps":
+                steps = event["steps"]
+                continue
             if event["type"] == "text":
                 first_word = first_word or time.perf_counter() - started
                 parts.append(event["text"])
@@ -251,9 +256,10 @@ async def send_message(
         # The request's own session may already be closed once the response streams.
         async with SessionFactory() as db:
             await message_repository.create(
-                db, conversation_id, user_id, "assistant", "".join(parts)
+                db, conversation_id, user_id, "assistant", "".join(parts), steps
             )
-        if len(messages) + 1 > SUMMARIZE_AFTER:
+        # The saved messages, with the user's new one and this answer.
+        if len(rows) + 2 > SUMMARIZE_AFTER:
             await summarize_old_messages(conversation_id)
 
     async def answer():

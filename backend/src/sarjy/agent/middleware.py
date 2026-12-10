@@ -1,4 +1,4 @@
-"""Middleware for Sarjy's agent: load the user's memory before the run, build the prompt for
+"""Middleware for Sarjy's agent: load the user's calendar and memory before the run, build the prompt for
 each model call, and log tool calls and model failures."""
 
 import logging
@@ -21,6 +21,7 @@ from langgraph.types import Command
 from sarjy.agent.context import SarjyContext
 from sarjy.agent.prompt import build_prompt
 from sarjy.agent.state import SarjyState
+from sarjy.agent.tools import calendar_snapshot
 from sarjy.data.repositories.profiles import ProfileRepository
 from sarjy.data.session import SessionFactory
 from sarjy.errors import is_rate_limited
@@ -31,14 +32,16 @@ profile_repository = ProfileRepository()
 
 
 @before_agent(state_schema=SarjyState)
-async def load_memory(state: SarjyState, runtime: Runtime[SarjyContext]) -> dict | None:
-    # Typed chat reads the memory with the conversation, on the same connection.
-    if "memory" in state:
-        return None
-    # A voice call reads it every run: the call can last many turns, and it may change in any.
+async def load_user(state: SarjyState, runtime: Runtime[SarjyContext]) -> dict:
+    """Reads the calendar around today, and the memory when the caller did not give it."""
+    context = runtime.context
+    user_id = UUID(context.user_id)
     async with SessionFactory() as db:
-        profile = await profile_repository.get_by_id(db, UUID(runtime.context.user_id))
-    return {"memory": profile.long_term_memory if profile else ""}
+        loaded = {"calendar": await calendar_snapshot(db, user_id, context.timezone)}
+        if "memory" not in state:
+            profile = await profile_repository.get_by_id(db, user_id)
+            loaded["memory"] = profile.long_term_memory if profile else ""
+    return loaded
 
 
 @dynamic_prompt
@@ -49,6 +52,7 @@ def sarjy_prompt(request: ModelRequest) -> str:
         request.runtime.context.channel,
         request.runtime.context.timezone,
         request.runtime.context.google_connected,
+        request.state.get("calendar", ""),
     )
 
 

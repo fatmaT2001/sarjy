@@ -33,3 +33,8 @@ def test_offer_to_connect_google_only_when_not_connected():
     assert "has not connected" in build_prompt("", "", "text", google_connected=False)
     assert "copied there too" in build_prompt("", "", "text", google_connected=True)
     assert "has not connected" not in build_prompt("", "", "text", google_connected=True)
+
+
+def test_calendar_is_shown():
+    calendar = "From 2026-12-03 (Thursday) to 2027-01-09 (Saturday), both included:\ne1 | Gym | …"
+    assert calendar in build_prompt("", "", "text", calendar=calendar)
