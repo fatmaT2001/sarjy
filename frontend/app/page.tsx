@@ -13,7 +13,7 @@ import { CalendarPanel, CalendarUpdates } from "./calendar";
 import { SarjyAvatar } from "./sarjy-avatar";
 import { Skeleton } from "./skeleton";
 import { SubmitButton } from "./submit-button";
-import { LiveTranscript, VoiceControls, type TypedLine, type VoiceConnection } from "./voice";
+import { LiveTranscript, VoiceControls, type CallLine, type TypedLine, type VoiceConnection } from "./voice";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -74,6 +74,7 @@ export default function Home() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
+  const callLines = useRef<CallLine[]>([]);
 
   useEffect(() => {
     const layout = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}");
@@ -276,6 +277,10 @@ export default function Home() {
   }
 
   async function endCall() {
+    // The call's lines stay as messages until their saved copies replace them in place.
+    const spoken = callLines.current;
+    callLines.current = [];
+    setMessages((items) => [...items, ...spoken.map((line, index) => ({ id: `call-${index}`, role: line.role, content: line.text, created_at: new Date(line.at).toISOString(), key: `call-${line.at}-${index}` }))]);
     setVoice(null);
     setCalendarVersion((version) => version + 1);
     if (!activeId) return;
@@ -283,7 +288,7 @@ export default function Home() {
       // Give the agent a moment to save the last turn.
       await new Promise((resolve) => setTimeout(resolve, 1500));
       const saved = await api<Message[]>(`/api/conversations/${activeId}/messages`);
-      setMessages(saved);
+      setMessages((items) => saved.map((message, index) => ({ ...message, key: items[index]?.key ?? message.id })));
       await refreshTitle(activeId, saved.length);
     });
   }
@@ -348,7 +353,7 @@ export default function Home() {
           </div> : <div className="messages-wrap" ref={messagesRef}>{messages.map((message) => <article key={message.key ?? message.id} className={`message message-${message.role}`}>
             {message.role === "assistant" ? <><div className="message-avatar"><SarjyAvatar size={30} /></div><div className="message-body"><div className="message-author">Sarjy <time>· {messageTime(message.created_at)}</time></div><p className="message-text">{message.content}</p>{message.id === "reply" && status && <p className="status-line" role="status">{status}</p>}</div></> : <div className="user-message"><div className="user-bubble">{message.content}</div><time className="message-time">{messageTime(message.created_at)}</time></div>}
           </article>)}
-            {voice && <LiveTranscript typed={typedInCall} />}
+            {voice && <LiveTranscript typed={typedInCall} keep={callLines} />}
             {status && !messages.some((message) => message.id === "reply") && <article className="message message-assistant status-message"><div className="message-avatar"><SarjyAvatar size={30} /></div><div className="message-body"><div className="message-author">Sarjy</div><p className="status-line" role="status">{status}</p></div></article>}
           </div>}
         </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, type RefObject } from "react";
 import { useLocalParticipant, useTranscriptions, useVoiceAssistant } from "@livekit/components-react";
 import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { messageTime } from "@/lib/time";
@@ -7,6 +8,7 @@ import { SarjyAvatar } from "./sarjy-avatar";
 
 export type VoiceConnection = { url: string; token: string };
 export type TypedLine = { text: string; at: number };
+export type CallLine = { role: "user" | "assistant"; text: string; at: number };
 
 const stateLabel: Record<string, string> = {
   listening: "I’m listening",
@@ -26,12 +28,18 @@ export function VoiceControls({ onEnd }: { onEnd: () => void }) {
   </div>;
 }
 
-/** What has been said and typed in the current call, until the saved messages replace it. */
-export function LiveTranscript({ typed }: { typed: TypedLine[] }) {
-  const lines = [
-    ...useTranscriptions().map((item) => ({ role: item.participantInfo.identity.startsWith("user-") ? "user" : "assistant", text: item.text, at: item.streamInfo.timestamp })),
-    ...typed.map((item) => ({ role: "user", text: item.text, at: item.at })),
+/**
+ * What has been said and typed in the current call, until the saved messages replace it. `keep`
+ * holds the latest lines, so they can stay on screen after the call ends.
+ */
+export function LiveTranscript({ typed, keep }: { typed: TypedLine[]; keep: RefObject<CallLine[]> }) {
+  const lines: CallLine[] = [
+    ...useTranscriptions().map((item) => ({ role: item.participantInfo.identity.startsWith("user-") ? "user" as const : "assistant" as const, text: item.text, at: item.streamInfo.timestamp })),
+    ...typed.map((item) => ({ role: "user" as const, text: item.text, at: item.at })),
   ].filter((line) => line.text.trim()).sort((a, b) => a.at - b.at);
+  useEffect(() => {
+    keep.current = lines;
+  });
   return <>{lines.map((line, index) => <article key={index} className={`message message-${line.role}`}>
     {line.role === "assistant" ? <><div className="message-avatar"><SarjyAvatar size={30} /></div><div className="message-body"><div className="message-author">Sarjy <time>· {messageTime(line.at)}</time></div><p className="message-text">{line.text}</p></div></> : <div className="user-message"><div className="user-bubble">{line.text}</div><time className="message-time">{messageTime(line.at)}</time></div>}
   </article>)}</>;

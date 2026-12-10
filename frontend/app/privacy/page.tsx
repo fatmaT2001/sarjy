@@ -1,10 +1,10 @@
-import { Compass } from "lucide-react";
+import { SarjyAvatar } from "../sarjy-avatar";
 
 export const metadata = { title: "Privacy policy · Sarjy" };
 
 export default function PrivacyPage() {
   return <main className="privacy-page">
-    <a className="brand" href="/"><span className="brand-mark"><Compass size={18} /></span> sarjy<span className="brand-period">.</span></a>
+    <a className="brand" href="/"><SarjyAvatar size={30} /> sarjy<span className="brand-period">.</span></a>
     <h1>Privacy policy</h1>
     <p className="privacy-updated">Last updated December 9, 2026</p>
 

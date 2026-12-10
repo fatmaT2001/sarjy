@@ -103,3 +103,11 @@
 ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-button{display:none}
 ::-webkit-scrollbar-thumb{background:#d3d6ca;border:2px solid transparent;border-radius:8px;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background-color:#b9bdaf}
 @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:#d3d6ca transparent}}
+/* The calendar's loading bars: strong enough to see on the pale grid, even without the shimmer. */
+.calendar-body.is-loading .fc-daygrid-day:nth-child(3n+2) .fc-daygrid-day-frame::after,.calendar-body.is-loading .fc-daygrid-day:nth-child(5n+4) .fc-daygrid-day-frame::after,.calendar-body.is-loading .fc-timegrid-col:not(.fc-timegrid-axis):nth-child(even) .fc-timegrid-col-frame::after{background-color:#e3e7da;background-image:linear-gradient(90deg,#e3e7da 25%,#f0f2ea 50%,#e3e7da 75%)}
+/* Text stays inside its chip: in narrow columns (a phone's week view) the time would wrap and spill below. */
+.calendar-event{height:100%;box-sizing:border-box}
+.calendar-event-time{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.calendar-body .fc-timegrid-event .fc-event-main{overflow:hidden}
+/* When the window narrows, the chat keeps room to read and the calendar gives way, down to its minimum. */
+@media(min-width:761px){.chat-panel{min-width:380px}.calendar-panel.is-sized{max-width:60vw}}

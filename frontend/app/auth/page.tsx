@@ -1,4 +1,4 @@
-import { Compass } from "lucide-react";
+import { SarjyAvatar } from "../sarjy-avatar";
 import { SubmitButton } from "../submit-button";
 import { signIn, signInWithGoogle, signUp } from "./actions";
 
@@ -7,7 +7,7 @@ export default async function AuthPage({ searchParams }: { searchParams: Promise
   const isSignup = params.mode === "signup";
   return <main className="auth-page">
     <section className="auth-card">
-      <a className="brand auth-brand" href="/"><span className="brand-mark"><Compass size={18} /></span> sarjy<span className="brand-period">.</span></a>
+      <a className="brand auth-brand" href="/"><SarjyAvatar size={30} /> sarjy<span className="brand-period">.</span></a>
       <div className="auth-kicker">A LITTLE SPACE TO THINK</div>
       <h1>{isSignup ? "Make room for" : "Good to have"}<br /><em>{isSignup ? "what matters." : "you here."}</em></h1>
       <p className="auth-intro">A thoughtful voice in your corner, whenever you need one.</p>
@@ -23,7 +23,7 @@ export default async function AuthPage({ searchParams }: { searchParams: Promise
       <p className="auth-switch">{isSignup ? "Already have an account?" : "New to Sarjy?"} <a href={isSignup ? "/auth" : "/auth?mode=signup"}>{isSignup ? "Sign in" : "Create an account"}</a></p>
       <div className="auth-footnote">Your conversations are yours. Always.</div>
     </section>
-    <aside className="auth-aside"><div className="auth-orbit orbit-one"/><div className="auth-orbit orbit-two"/><div className="auth-aside-content"><div className="auth-emblem"><Compass size={42} strokeWidth={1.1}/><span>✦</span></div><div className="aside-label">A MOMENT FOR YOU</div><blockquote>“You don’t have to<br/>figure it all out<br/><em>on your own.</em>”</blockquote><div className="aside-rule"/><p>Start wherever you are.<br/>We’ll take it one thought at a time.</p></div><div className="aside-bottom">SARJY <span>·</span> HERE WITH YOU</div></aside>
+    <aside className="auth-aside"><div className="auth-orbit orbit-one"/><div className="auth-orbit orbit-two"/><div className="auth-aside-content"><div className="auth-emblem"><SarjyAvatar size={64} /><span>✦</span></div><div className="aside-label">A MOMENT FOR YOU</div><blockquote>“You don’t have to<br/>figure it all out<br/><em>on your own.</em>”</blockquote><div className="aside-rule"/><p>Start wherever you are.<br/>We’ll take it one thought at a time.</p></div><div className="aside-bottom">SARJY <span>·</span> HERE WITH YOU</div></aside>
   </main>;
 }
 
