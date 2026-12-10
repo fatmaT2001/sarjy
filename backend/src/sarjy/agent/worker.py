@@ -187,11 +187,6 @@ async def sarjy_voice(ctx: JobContext) -> None:
             voice=settings.tts_voice,
             api_key=settings.livekit_api_key,
             api_secret=settings.livekit_api_secret,
-            **(
-                {"extra_kwargs": {"style": settings.tts_style}}
-                if "gemini" in settings.tts_model
-                else {}
-            ),
         ),
         turn_handling=TurnHandlingOptions(turn_detection=MultilingualModel()),
     )
@@ -202,17 +197,13 @@ async def sarjy_voice(ctx: JobContext) -> None:
         kind = "rate limited" if is_rate_limited(event.error) else "failed"
         logger.error("[voice] %s %s: %s", type(event.source).__name__, kind, event.error)
 
-    if settings.tts_arabic_language:
-
-        @session.on("user_input_transcribed")
-        def _on_transcript(event: UserInputTranscribedEvent) -> None:
-            # The voice speaks the language the user just spoke.
-            if event.is_final:
-                session.tts.update_options(
-                    language=settings.tts_arabic_language
-                    if ARABIC.search(event.transcript)
-                    else "en"
-                )
+    @session.on("user_input_transcribed")
+    def _on_transcript(event: UserInputTranscribedEvent) -> None:
+        # The voice speaks the language the user just spoke.
+        if event.is_final:
+            session.tts.update_options(
+                language=settings.tts_arabic_language if ARABIC.search(event.transcript) else "en"
+            )
 
     # One save at a time keeps the saved order the same as the spoken order.
     save_lock = asyncio.Lock()
