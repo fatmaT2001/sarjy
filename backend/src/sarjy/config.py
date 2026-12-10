@@ -21,11 +21,17 @@ class Settings(BaseSettings):
     stt_model: str = "google/gemini-3.5-transcribe-live"
     # Empty lets the model detect the language. Gemini gets Arabic and English as a hint instead.
     stt_language: str = ""
-    tts_model: str = "cartesia/sonic-3"
-    tts_voice: str = "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc"
-    # The code the voice uses for an Arabic reply: "ar", or a dialect such as "arz" (Egyptian)
-    # where the model has one.
-    tts_arabic_language: str = "ar"
+    # Gemini reads the language from each reply itself, Egyptian Arabic included.
+    tts_model: str = "google/gemini-3.8-flash-tts"
+    tts_voice: str = "Sulafat"
+    # How Gemini delivers the words; models without a style ignore it.
+    tts_style: str = (
+        "A warm, friendly planning friend. Arabic in a natural Egyptian (Cairo) accent, English in "
+        "a natural accent, at a relaxed conversational pace."
+    )
+    # For a model that needs the language of each reply, the code for an Arabic one: "ar", or a
+    # dialect such as "arz". Empty leaves it to the model.
+    tts_arabic_language: str = ""
     google_client_id: str = ""
     google_client_secret: str = ""
     google_redirect_uri: str = "http://localhost:8000/api/google/callback"
