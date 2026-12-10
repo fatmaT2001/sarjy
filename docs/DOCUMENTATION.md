@@ -617,6 +617,9 @@ Muse Ember's one slip: an Arabic reply that opened with the English word "Done".
 | Voice worker | LiveKit Cloud | `lk agent deploy` from `backend/` (Dockerfile) |
 | Database | Supabase, Frankfurt | Run `supabase/migrations/` in order in the SQL editor |
 
+Step-by-step setup guides: [`SUPABASE_SETUP.md`](SUPABASE_SETUP.md) (sign-in and database) and
+[`GOOGLE_SETUP.md`](GOOGLE_SETUP.md) (Google Calendar and Google Tasks).
+
 **Environment variables** (see `backend/.env.example` and `frontend/.env.example`):
 
 | Variable | Used by |
