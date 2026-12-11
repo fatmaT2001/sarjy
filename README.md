@@ -6,10 +6,18 @@ across conversations, and can copy your plans to Google Calendar.
 
 **Try it:** https://sarjy-voice-fatma.vercel.app (sign in with Google or email)
 
+![Planning in English and Arabic: the calendar fills up as Sarjy works](docs/images/main.png)
+
 - Ask "Plan my week", "Add gym Thursday at 7", or "ضيف درس سواقة يوم الحد الساعة 5".
 - Press the microphone to talk instead of typing.
 - Connecting Google Calendar shows Google's "unverified app" screen: click **Advanced**, then
   continue.
+
+| During a call | A conversation in Egyptian Arabic |
+|---|---|
+| ![During a call](docs/images/call.png) | ![A conversation in Egyptian Arabic](docs/images/arabic.png) |
+| **Signing in** | **The same plans in Google Calendar** |
+| ![Signing in](docs/images/signin.png) | ![The same plans in Google Calendar](docs/images/google.png) |
 
 ## Documentation
 
