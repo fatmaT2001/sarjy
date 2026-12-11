@@ -11,3 +11,6 @@ __pycache__/
 .ruff_cache/
 *.tsbuildinfo
 .vercel/
+
+# The submission write-up is sent as a PDF, not kept in the repo
+docs/SUBMISSION.md

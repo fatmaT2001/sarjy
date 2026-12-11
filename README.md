@@ -13,10 +13,12 @@ across conversations, and can copy your plans to Google Calendar.
 
 ## Documentation
 
-[`docs/DOCUMENTATION.md`](docs/DOCUMENTATION.md) covers everything: the problem statement,
-architecture, repository layout, database design, agent design, voice pipeline, the Google
-Calendar integration, the API, the frontend, the bilingual deep dive, every decision and
-experiment, testing and evaluation, and deployment.
+| Document | What it covers |
+|---|---|
+| [`DOCUMENTATION.md`](docs/DOCUMENTATION.md) | How it works: stack, architecture, database, agent, testing, deployment |
+| [`PLANNER_PRD.md`](docs/PLANNER_PRD.md) | The plan written before building |
+| [`API.md`](docs/API.md) | Every API route |
+| [`SUPABASE_SETUP.md`](docs/SUPABASE_SETUP.md), [`GOOGLE_SETUP.md`](docs/GOOGLE_SETUP.md) | Setting it up from scratch |
 
 ## Stack
 
