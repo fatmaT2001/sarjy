@@ -124,13 +124,14 @@ instead.
 
 ## 5. External API: Google Calendar
 
-**Why this API.** I chose Google Calendar because I had been looking for exactly this kind of tool
-myself: something I can simply tell my plans to, in Arabic or English, that then puts them on the
-calendar I already live in. Sarjy's compass logo carries the same idea: planning gives your days a
-direction, and a calendar is where that direction becomes real hours. Syncing to Google, events to
-Google Calendar and tasks to Google Tasks, puts the plan on the user's phone with Google's
-reminders, one way and only once they connect, so nothing touches their real calendar unless they
-ask.
+**Why this API.** I had been looking for a tool that helps me plan ahead: something I can sit and talk with, that
+suggests what I could do and where it fits, and then puts it into my schedule as events or tasks.
+Sarjy is that conversation, and Google Calendar and Google Tasks are where my schedule already
+lives, so syncing to them puts the plan on my phone with Google's reminders. What I really want is
+bigger, one place that tracks my habits, my tasks and my days, and Sarjy is its first step. Its
+compass logo carries the same idea: planning gives your days a direction, and a calendar is where
+that direction becomes real hours. The sync is one way and only starts once you connect, so
+nothing touches your real calendar unless you ask.
 
 **Connect:** the user clicks **Connect Google Calendar**. Google asks for `calendar.events` and
 `tasks`, the API stores the refresh token, and the next 90 days are copied at once.
